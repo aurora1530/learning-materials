@@ -1,0 +1,1216 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="パスワードと手入力の確認コードによる認証をパスキーと比較し、WebAuthnの署名検証、パスキーの同期・復旧、OIDCを使うWebサービスへの導入を説明する。">
+<title>なぜパスキーが必要なのか？</title>
+<style>
+:root {
+  color-scheme: light;
+  --brand-purple: #a100ff;
+  --deep-purple: #6200a4;
+  --ink: #181818;
+  --muted: #525252;
+  --line: #d6d6d6;
+  --shade: #f5f5f5;
+  --paper: #fff;
+  --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  border-top: 4px solid var(--brand-purple);
+  color: var(--ink);
+  background: var(--paper);
+  font: 16px/1.85 "Hiragino Sans", "Yu Gothic UI", "Noto Sans CJK JP", Meiryo, system-ui, sans-serif;
+  line-break: strict;
+}
+a { color: inherit; text-underline-offset: .2em; }
+a:hover { text-decoration-thickness: 2px; }
+button { font: inherit; }
+:focus-visible { outline: 2px solid var(--deep-purple); outline-offset: 3px; }
+[hidden] { display: none !important; }
+[id] { scroll-margin-block-start: 1.5rem; }
+.skip {
+  position: fixed;
+  z-index: 2;
+  top: .6rem;
+  left: .6rem;
+  transform: translateY(-150%);
+  padding: .35rem .75rem;
+  background: var(--paper);
+}
+.skip:focus { transform: none; }
+.document {
+  display: grid;
+  grid-template-columns: 12.5rem minmax(0, 48rem);
+  grid-template-areas: "toc header" "toc article";
+  justify-content: center;
+  align-items: start;
+  column-gap: clamp(1.8rem, 4vw, 4rem);
+  max-width: 78rem;
+  margin: 0 auto;
+  padding: 2.65rem clamp(1rem, 3.5vw, 3rem) 4rem;
+}
+.document-header { grid-area: header; }
+.document-body { grid-area: article; min-width: 0; }
+.toc {
+  grid-area: toc;
+  position: sticky;
+  top: 1.75rem;
+  align-self: start;
+  padding: .45rem 0 0;
+  font-size: .84rem;
+  line-height: 1.55;
+}
+.toc-title { margin: 0 0 .52rem; font-weight: 650; }
+.toc ul { padding: 0; margin: 0; list-style: none; }
+.toc a {
+  display: block;
+  padding: .37rem .55rem;
+  border-inline-start: 2px solid var(--line);
+  color: var(--muted);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.toc a:hover { text-decoration: underline; }
+.toc a[aria-current] { color: var(--deep-purple); border-color: var(--brand-purple); }
+.document-context {
+  margin: 0 0 .45rem;
+  color: var(--muted);
+  font-size: .82rem;
+}
+h1, h2, h3, h4 { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+h1 { margin-bottom: 1rem; font-size: 1.7rem; font-weight: 720; }
+h2 { margin-bottom: 1rem; font-size: 1.28rem; font-weight: 720; }
+h3 { margin-bottom: .6rem; font-size: 1.1rem; font-weight: 700; }
+h4 { margin-bottom: .3rem; font-size: .95rem; font-weight: 650; }
+p { margin: 0; overflow-wrap: anywhere; }
+p + p { margin-top: .55rem; }
+.document-header p { max-width: 45rem; }
+.chapter { margin-top: 2.3rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+.chapter > section + section { margin-top: 1.65rem; }
+.verification-step + .verification-step { margin-top: 1rem; }
+.chapter-number { margin-inline-end: .55rem; color: var(--deep-purple); }
+.lead { margin: 0 0 .8rem; }
+.document-header strong, .takeaway strong { font-weight: 720; }
+.takeaway { margin-top: .8rem; }
+code { font: .9em var(--mono); overflow-wrap: anywhere; }
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  width: fit-content;
+  margin: 0 0 .6rem;
+}
+.segmented button {
+  padding: .3rem .65rem;
+  border: 1px solid #aaa;
+  border-radius: .25rem;
+  background: var(--paper);
+  color: var(--muted);
+  font-size: .84rem;
+  line-height: 1.6;
+  cursor: pointer;
+}
+.segmented button:hover { background: var(--shade); }
+.segmented button[aria-pressed="true"] {
+  border-color: var(--deep-purple);
+  box-shadow: inset 0 -2px 0 var(--brand-purple);
+  color: var(--ink);
+}
+.diagram { margin: 0; }
+.diagram figcaption, .source, .caption {
+  margin-top: .5rem;
+  color: var(--muted);
+  font-size: .84rem;
+  line-height: 1.6;
+}
+.source { font-size: .79rem; }
+.source a { text-decoration-color: #848484; }
+.lanes {
+  display: grid;
+  grid-template-columns: repeat(var(--lanes, 3), minmax(0, 1fr));
+  border: 1px solid var(--line);
+  border-radius: .25rem;
+  overflow: hidden;
+  background: var(--paper);
+  isolation: isolate;
+}
+.lanes.four { --lanes: 4; }
+.actor {
+  grid-column: var(--col);
+  grid-row: 1;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: .42rem .25rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--shade);
+  font-size: .84rem;
+  font-weight: 650;
+  text-align: center;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.actor + .actor { border-inline-start: 1px solid var(--line); }
+.actor small { margin-top: .16rem; color: var(--muted); font: .75rem/1.3 var(--mono); }
+.guide {
+  grid-column: var(--col);
+  grid-row: 2 / var(--bottom);
+  place-self: stretch center;
+  width: 0;
+  border-inline-start: 1px dashed #bababa;
+  z-index: -1;
+}
+.signal {
+  grid-column: var(--start) / span var(--span);
+  grid-row: var(--row);
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  min-height: 2.4rem;
+  margin: 0 25%;
+  padding: .24rem 0 .69rem;
+  color: #505050;
+  text-align: center;
+  line-height: 1.35;
+}
+.signal.wide { margin-inline: 16.666%; }
+.signal::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 .44rem;
+  border-bottom: 1px solid currentColor;
+}
+.signal::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: .24rem;
+  width: .42rem;
+  height: .42rem;
+  border-top: 1px solid;
+  border-right: 1px solid;
+  transform: rotate(45deg);
+}
+.signal.back::after { left: 0; right: auto; transform: rotate(-135deg); }
+.signal span {
+  position: relative;
+  padding-inline: .18rem;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: .8rem;
+}
+.event {
+  grid-column: var(--start) / span var(--span, 1);
+  grid-row: var(--row);
+  align-self: center;
+  z-index: 1;
+  margin: .35rem .32rem;
+  padding: .32rem .4rem;
+  border: 1px solid var(--line);
+  border-radius: .22rem;
+  background: var(--shade);
+  text-align: center;
+  font-size: .8rem;
+  line-height: 1.45;
+}
+.panel-title { margin-bottom: .45rem; }
+.js .panel-title { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.flow-panels > section + section { margin-top: .9rem; }
+.js .flow-panels > section + section { margin-top: 0; }
+.compare-wrap { overflow: auto; }
+.compare-wrap + p, .steps + p { margin-top: .75rem; }
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: .92rem;
+  line-height: 1.55;
+  text-align: left;
+}
+th, td { padding: .58rem .65rem; border: 1px solid var(--line); vertical-align: top; }
+thead th, tbody th { font-weight: 650; }
+thead th { background: var(--shade); }
+tbody th { width: 24%; }
+.reading-list { display: grid; gap: .55rem; margin-top: .75rem; }
+.reading-list h4 { margin-bottom: .12rem; }
+.reading-list p { margin-top: 0; }
+.fact-context { color: var(--muted); font-size: .84rem; }
+.signing {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: .5rem;
+  align-items: stretch;
+  margin: .7rem 0 0;
+}
+.signing > div { padding: .47rem .6rem; border: 1px solid var(--line); font-size: .84rem; }
+.signing code { display: block; margin-bottom: .08rem; }
+.signing > span { align-self: center; }
+.steps { display: grid; gap: .55rem; margin: .65rem 0 0; padding-inline-start: 1.5rem; }
+.steps li { padding-inline-start: .15rem; }
+.steps li p { margin-top: 0; }
+details { margin-top: .65rem; font-size: .9rem; }
+summary { width: fit-content; cursor: pointer; }
+details p { margin-top: .32rem; }
+.references { margin-top: 1.25rem; }
+.references ul { margin: 0; padding-inline-start: 1.15rem; font-size: .9rem; }
+@media (max-width: 820px) {
+  .document {
+    grid-template-columns: minmax(0, 48rem);
+    grid-template-areas: "header" "toc" "article";
+    padding-top: 1.6rem;
+  }
+  .toc { position: static; padding-top: 1.05rem; }
+}
+@media (max-width: 520px) {
+  h1 { font-size: 1.5rem; }
+  h2 { font-size: 1.18rem; }
+  h3 { font-size: 1.03rem; }
+  .actor { padding-inline: .12rem; }
+  .signal { min-height: 2.65rem; margin-inline: 17%; }
+  .signal.wide { margin-inline: 13%; }
+  .signal span, .event, .actor { font-size: .72rem; }
+  .actor small { font-size: .62rem; }
+  .event { margin-inline: .13rem; padding-inline: .13rem; }
+  .signing { gap: .3rem; }
+  .signing > div { padding: .32rem; font-size: .77rem; }
+  table { font-size: .81rem; }
+  td, th { padding: .36rem; overflow-wrap: anywhere; }
+}
+.signature-overview { margin-block: .9rem; }
+.signature-operation + .signature-operation { margin-top: 1.1rem; }
+.signature-flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) 1.4rem minmax(0, 1fr) 1.4rem minmax(0, 1.2fr);
+  align-items: center;
+  gap: .35rem;
+}
+.signature-port { padding: .55rem .6rem; border: 1px solid var(--line); font-size: .88rem; line-height: 1.6; }
+.signature-label { display: block; color: var(--muted); font-size: .78rem; margin-bottom: .15rem; }
+.signature-box { display: grid; place-items: center; min-height: 5.2rem; padding: .5rem; background: #181818; color: #fff; font-size: .9rem; }
+.signature-arrow { position: relative; height: 1px; background: #525252; }
+.signature-arrow::after { content: ""; position: absolute; right: 0; top: -.2rem; width: .45rem; height: .45rem; border-top: 1px solid #525252; border-right: 1px solid #525252; transform: rotate(45deg); }
+@media (max-width: 520px) {
+  .signature-flow { grid-template-columns: minmax(0, 1.4fr) .6rem minmax(0, .85fr) .6rem minmax(0, 1fr); gap: .18rem; }
+  .signature-port { padding: .4rem .3rem; font-size: .76rem; }
+  .signature-box { font-size: .78rem; }
+}
+@page { size: A4; margin: 15mm; }
+@media print {
+  body { font-size: 10.5pt; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .document { display: block; max-width: none; padding: .8rem 0 0; }
+  .toc, .skip, .segmented { display: none !important; }
+  .flow-panels > section[hidden] { display: block !important; }
+  .js .panel-title { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; }
+  .js .flow-panels > section + section { margin-top: .65rem; }
+  .diagram, tr, .signing { break-inside: avoid; }
+  h1, h2, h3, h4 { break-after: avoid; }
+  .chapter { margin-top: 1rem; padding-top: .65rem; }
+  .chapter > section + section { margin-top: .8rem; }
+}
+/* Diagram components */
+.diagram { margin-block: .9rem; }
+.diagram-scroll {
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  border: 1px solid #ddd4e6;
+  border-radius: .85rem;
+  background: #fcfbfe;
+  box-shadow: 0 5px 18px #27003f08;
+}
+.diagram-scroll:focus-visible { outline-offset: 3px; }
+.lanes {
+  position: relative;
+  gap: .25rem 0;
+  padding: .7rem .35rem 1rem;
+  border: 0;
+  border-radius: 0;
+  background: repeating-linear-gradient(0deg, transparent 0 31px, #37005c04 31px 32px), #fcfbfe;
+  overflow: visible;
+}
+.actor {
+  justify-content: flex-start;
+  margin: 0 .35rem .65rem;
+  padding: .85rem .35rem .65rem;
+  min-height: 7.75rem;
+  border: 1px solid #ded8e4;
+  border-radius: .65rem;
+  background: #fff;
+  box-shadow: 0 3px 6px #27003f06;
+  line-height: 1.5;
+}
+.actor + .actor { border-inline-start: 1px solid #ded8e4; }
+.actor-name { display: block; margin-top: .52rem; font-size: .84rem; font-weight: 700; }
+.actor small { font-size: .68rem; line-height: 1.4; font-weight: 450; }
+.actor-icon {
+  position: relative;
+  display: block;
+  width: 2.4rem;
+  height: 2.4rem;
+  flex: none;
+  border-radius: .65rem;
+  background: #f3edf8;
+  color: #56336d;
+}
+.icon-person::before {
+  content: ""; position: absolute; width: .62rem; height: .62rem; left: .89rem; top: .4rem;
+  border: 1.6px solid currentColor; border-radius: 50%;
+}
+.icon-person::after {
+  content: ""; position: absolute; width: 1.3rem; height: .72rem; left: .55rem; top: 1.25rem;
+  border: 1.6px solid currentColor; border-radius: .65rem .65rem .15rem .15rem;
+}
+.icon-browser::before, .icon-site::before, .icon-attacker::before {
+  content: ""; position: absolute; width: 1.65rem; height: 1.25rem; left: .375rem; top: .58rem;
+  border: 1.6px solid currentColor; border-radius: .19rem;
+}
+.icon-browser::after, .icon-site::after, .icon-attacker::after {
+  content: ""; position: absolute; width: 1.6rem; height: .25rem; left: .4rem; top: .67rem;
+  border-bottom: 1.4px solid currentColor;
+}
+.icon-device::before {
+  content: ""; position: absolute; width: 1rem; height: 1.7rem; left: .7rem; top: .35rem;
+  border: 1.6px solid currentColor; border-radius: .25rem;
+}
+.icon-device::after {
+  content: ""; position: absolute; width: .25rem; height: .25rem; left: 1.075rem; top: 1.55rem;
+  border: 1.3px solid currentColor; border-radius: 50%;
+}
+.icon-server::before {
+  content: ""; position: absolute; width: 1.45rem; height: 1.5rem; left: .475rem; top: .45rem;
+  border: 1.6px solid currentColor; border-radius: .2rem;
+  background: linear-gradient(transparent 46%, currentColor 46%, currentColor 51%, transparent 51%);
+}
+.icon-server::after {
+  content: ""; position: absolute; width: .16rem; height: .16rem; left: .73rem; top: .84rem;
+  background: currentColor; box-shadow: 0 .72rem currentColor; border-radius: 50%;
+}
+.actor[data-role="attacker"] { border-style: dashed; border-color: #a69aaf; background: #f7f5f8; }
+.actor[data-role="attacker"] .actor-icon { background: #e8e2ed; color: #41364a; }
+.actor[data-role="attacker"] .actor-icon > i {
+  position: absolute; bottom: -.1rem; right: -.1rem; width: .95rem; height: .95rem;
+  display: grid; place-items: center; border-radius: 50%; background: #32223e; color: white;
+  font: 700 .72rem/1 system-ui; font-style: normal;
+}
+.key-note, .actor-note {
+  display: flex; align-items: center; justify-content: center; gap: .35rem;
+  margin: .52rem .08rem 0; padding: .22rem .4rem; border-radius: .3rem;
+  color: #43364d; background: #f1edf5; font-size: .68rem; font-weight: 600; line-height: 1.45;
+}
+.key-note::before {
+  content: ""; display: block; width: .64rem; height: .4rem; flex: none;
+  border: 1.4px solid currentColor; border-radius: .2rem;
+  box-shadow: .25rem .14rem 0 -.06rem currentColor;
+}
+.key-note.secret { background: #33213f; color: #fff; }
+.key-note.public { border: 1px solid #b9a6c7; background: #fff; color: #56336d; }
+.guide { border-inline-start: 1px dashed #c9bdcf; grid-row-start: 2; }
+.signal {
+  min-height: 3.1rem;
+  margin: 0 25%;
+  padding: .32rem .08rem .9rem;
+  color: #8c7c99;
+  transition: color .15s;
+}
+.signal::before { bottom: .47rem; border-bottom-width: 1.6px; }
+.signal::after { bottom: .245rem; width: .5rem; height: .5rem; border-width: 1.6px; }
+.signal > .message {
+  display: block;
+  padding: .28rem .45rem;
+  border: 1px solid #e2dce8;
+  border-radius: .38rem;
+  background: #fff;
+  box-shadow: 0 2px 5px #26003c06;
+  font-size: .78rem;
+  line-height: 1.5;
+}
+.step-number {
+  display: inline-grid; place-items: center; min-width: 1.1rem; height: 1.1rem;
+  margin-inline-end: .28rem; border-radius: .25rem; background: #eee9f3; color: #695178;
+  font: 600 .65rem/1 var(--mono); vertical-align: .05rem;
+}
+.event {
+  margin: .35rem .4rem .45rem;
+  padding: .5rem .45rem;
+  border: 1px solid #c9b7d6;
+  border-inline-start-width: 3px;
+  border-radius: .42rem;
+  background: #f2edf7;
+  color: #352140;
+  font-size: .78rem;
+  box-shadow: 0 2px 5px #26003c06;
+}
+.event.is-stop { border-color: #65566f; color: #2d2235; background: #eeeaf1; }
+.event.is-stop::after {
+  content: "×"; display: inline-grid; place-items: center; width: 1rem; height: 1rem;
+  margin-inline-start: .28rem; border: 1px solid currentColor; border-radius: 50%; font: 700 .8rem/1 system-ui;
+}
+.event.is-verify::after {
+  content: "✓"; display: inline; margin-inline-start: .25rem; font-weight: 750;
+}
+.diagram-controls {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 3;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
+  gap: .4rem; padding: .55rem .7rem; background: #f5f1f9; border-bottom: 1px solid #e5ddec;
+}
+.diagram-control {
+  min-height: 2rem; padding: .25rem .6rem; border: 1px solid #d1c3db; border-radius: .35rem;
+  background: #fff; color: #45354f; font-size: .76rem; cursor: pointer; line-height: 1.5;
+}
+.diagram-control:hover { background: #eee5f6; border-color: #846397; }
+.diagram-control:disabled { opacity: .4; cursor: default; }
+.diagram-control[aria-pressed="true"] { color: var(--deep-purple); border-color: var(--deep-purple); }
+.diagram-status { font-size: .74rem; color: #665870; margin-inline-end: auto; }
+.lanes.stepping .is-pending { visibility: hidden; }
+.lanes .is-current.signal { color: var(--brand-purple); }
+.lanes .is-current.signal > .message { border-color: var(--brand-purple); box-shadow: 0 0 0 2px #a100ff12; }
+.lanes .is-current .step-number { background: var(--deep-purple); color: white; }
+.lanes .is-current.event { border-color: var(--brand-purple); box-shadow: 0 0 0 2px #a100ff12; }
+.diagram figcaption { padding-inline: .15rem; }
+.signature-overview { padding: 1rem; border: 1px solid #ddd4e6; border-radius: .85rem; background: #fcfbfe; box-shadow: 0 5px 18px #27003f08; }
+.signature-port { background: white; border-color: #ded5e6; border-radius: .5rem; padding: .7rem; }
+.signature-label { font-size: .72rem; color: #776681; letter-spacing: .08em; }
+.signature-box { border-radius: .55rem; background: #33213f; box-shadow: inset 0 0 0 1px #685474; }
+.signature-arrow { background: #a18aaf; }
+.signature-arrow::after { border-color: #a18aaf; }
+.signing { padding: .75rem; border: 1px solid #ddd4e6; border-radius: .65rem; background: #fcfbfe; }
+.signing > div { background: #fff; border-color: #ded5e6; border-radius: .4rem; }
+.signing > span { color: #80638f; }
+@media (max-width: 620px) {
+  .lanes { min-width: 520px; }
+  .lanes.four { min-width: 640px; }
+  .signal { margin-inline: 25%; min-height: 3.1rem; }
+  .signal.wide { margin-inline: 16.666%; }
+  .actor-name { font-size: .84rem; }
+  .actor small { font-size: .68rem; }
+  .signal > .message, .event { font-size: .78rem; }
+  .signature-overview { padding: .7rem; }
+  .signature-port { padding: .4rem .3rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .signal { transition: none; }
+}
+@media print {
+  .diagram-scroll { overflow: visible; border-radius: .3rem; box-shadow: none; }
+  .diagram-controls { display: none !important; }
+  .lanes { min-width: 0 !important; padding: .35rem; }
+  .lanes.stepping .is-pending { visibility: visible; }
+  .signal > .message { box-shadow: none; }
+  .lanes .is-current.signal { color: #8c7c99; }
+  .lanes .is-current.signal > .message { border-color: #e2dce8; box-shadow: none; }
+  .lanes .is-current.event { border-color: #c9b7d6; box-shadow: none; }
+  .lanes .is-current .step-number { color: #695178; background: #eee9f3; }
+  .actor { min-height: 6.8rem; box-shadow: none; }
+  .signal { min-height: 2.5rem; }
+  .signature-overview { box-shadow: none; }
+}
+
+/* Conceptual relationship of the two keys, before protocol details. */
+.overview-scroll { overflow-x: auto; border: 1px solid #ddd4e6; border-radius: .85rem; background: #fcfbfe; }
+.overview-phase { padding: 1rem; }
+.overview-phase + .overview-phase { border-top: 1px solid #ddd4e6; }
+.overview-phase h4 { color: #4f3262; margin-bottom: .65rem; }
+.overview-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(7rem, .8fr) minmax(0, 1fr); gap: .65rem; align-items: center; }
+.overview-card { display: flex; flex-direction: column; align-items: center; padding: .8rem .65rem; border: 1px solid #ded8e4; border-radius: .65rem; background: white; text-align: center; }
+.overview-card p { margin-top: .6rem; font-size: .84rem; line-height: 1.6; }
+.overview-transfer { display: flex; flex-direction: column; gap: .65rem; text-align: center; font-size: .79rem; line-height: 1.5; color: #665271; }
+.overview-arrow { position: relative; height: 1px; margin-inline: .15rem; background: #9e83b0; }
+.overview-arrow::after { content: ""; position: absolute; right: 0; top: -.23rem; width: .5rem; height: .5rem; border-top: 1px solid #9e83b0; border-right: 1px solid #9e83b0; transform: rotate(45deg); }
+@media (max-width: 620px) { .overview-phase { min-width: 540px; } }
+@media print { .overview-phase { min-width: 0; break-inside: avoid; } .overview-scroll { overflow: visible; } }
+
+
+/* Key storage and account recovery use the document's existing purple accent. */
+.key-sync-scroll { overflow-x: auto; border-radius: .75rem; }
+.key-sync-svg { display: block; width: 100%; min-width: 640px; height: auto; font-family: "Hiragino Sans", "Yu Gothic UI", "Noto Sans CJK JP", Meiryo, system-ui, sans-serif; }
+.key-sync-svg text { fill: #181818; }
+.key-sync-svg .ks-title { font-size: 17px; font-weight: 650; }
+.key-sync-svg .ks-subtitle { font-size: 13px; fill: #525252; }
+.key-sync-svg .ks-device-name { font-size: 15px; font-weight: 650; text-anchor: middle; }
+.key-sync-svg .ks-key-name { font-size: 13px; font-weight: 650; fill: #6200a4; text-anchor: middle; }
+.key-sync-svg .ks-empty-key, .key-sync-svg .ks-link-label { font-size: 13px; fill: #525252; text-anchor: middle; }
+.key-sync-svg .ks-outcome { font-size: 13px; text-anchor: middle; }
+.key-sync-svg .ks-cloud-name { font-size: 15px; font-weight: 650; text-anchor: middle; }
+.key-sync-svg .ks-cloud-detail { font-size: 12px; fill: #6200a4; text-anchor: middle; }
+.key-sync-svg .ks-sync-label { font-size: 13px; fill: #6200a4; text-anchor: middle; }
+.key-sync-svg .ks-local-signing { font-size: 12px; fill: #525252; text-anchor: middle; }
+.recovery-flow { list-style: none; margin: 0; padding: 1rem; border: 1px solid #ddd4e6; border-radius: .85rem; background: #fcfbfe; }
+.recovery-flow li { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: .75rem; position: relative; }
+.recovery-flow li + li { margin-top: 1rem; }
+.recovery-flow li:not(:last-child)::after { content: ''; position: absolute; left: .95rem; top: 2rem; bottom: -1rem; border-left: 1px solid #d5bce6; }
+.recovery-number { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; color: var(--deep-purple); border: 1px solid #d5bce6; background: #f6effb; font-size: .86rem; font-weight: 650; }
+.recovery-flow li > div { padding: .65rem .85rem; border: 1px solid #ded8e4; border-radius: .55rem; background: white; }
+.recovery-flow h4 { font-size: .9rem; }
+.recovery-flow p { font-size: .84rem; line-height: 1.7; }
+@media (max-width: 520px) {
+  .recovery-flow { padding: .75rem; }
+}
+@media print {
+  .key-sync-scroll { overflow: visible; }
+  .key-sync-svg { min-width: 0; }
+  .key-sync-scroll, .recovery-flow li { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#document-body">本文へ移動</a>
+<main class="document">
+  <header class="document-header" id="intro">
+    <p class="document-context">アーキテクト勉強会</p>
+    <h1>なぜパスキーが必要なのか？</h1>
+    <p>パスキーは、パスワードに代わる認証方式である。本資料では、従来の認証方式で防げないフィッシング攻撃を起点に、パスキーの本質的な強みと、その強みを支える仕組み、サービスへの導入時に考えるべき設計を整理する。</p>
+  </header>
+  <nav class="toc" aria-labelledby="toc-title">
+    <p class="toc-title" id="toc-title">目次</p>
+    <ul>
+        <li><a href="#limits">1. なぜパスワードや確認コードに代えて、パスキーを使うのか</a></li>
+        <li><a href="#mechanism">2. パスキーは、ドメイン検証と署名でフィッシングを防ぐ</a></li>
+        <li><a href="#key-management">3. パスキーの同期は端末紛失に備えられるが、同期サービスへの依存が生じる</a></li>
+        <li><a href="#architecture">4. パスキーを導入するサービスでは、ログインに加えて鍵の追加とアカウント復旧の条件を決める</a></li>
+        <li><a href="#conclusion">まとめ</a></li>
+        <li><a href="#references">参照資料</a></li>
+    </ul>
+  </nav>
+  <div class="document-body" id="document-body" tabindex="-1">
+    <section class="chapter" id="limits" aria-labelledby="limits-title">
+      <h2 id="limits-title"><span class="chapter-number">1.</span>なぜパスワードや確認コードに代えて、パスキーを使うのか</h2>
+      <section id="phishing-threat" aria-labelledby="phishing-threat-title">
+        <h3 id="phishing-threat-title">偽サイトに入力したパスワードが、不正ログインに使われる</h3>
+        <p>フィッシングとは、実在する企業やサービスを装い、パスワードやクレジットカード情報などをだまし取る攻撃である。Webサービスのアカウントを狙う攻撃者は、利用者を正規サイトに似せたログインページに誘導する。</p>
+        <p>利用者が偽サイトにパスワードを入力すると、そのパスワードが攻撃者に渡る。パスワードだけでログインできるサービスでは、攻撃者は盗んだパスワードで正規サイトにログインできる。その結果、利用者の登録情報を閲覧したり、アカウント設定を変更したりできる。</p>
+        <figure class="diagram">
+          <div class="diagram-scroll" tabindex="0" aria-label="処理の流れ"><div class="lanes" style="--bottom:5">
+            <div class="actor" data-role="user" style="--col:1"><span class="actor-icon icon-person" aria-hidden="true"></span><span class="actor-name">利用者・ブラウザ</span></div>
+            <div class="actor" data-role="attacker" style="--col:2"><span class="actor-icon icon-attacker" aria-hidden="true"><i>!</i></span><span class="actor-name">攻撃者の偽サイト</span><small>login.evil-example.com</small></div>
+            <div class="actor" data-role="server" style="--col:3"><span class="actor-icon icon-server" aria-hidden="true"></span><span class="actor-name">正規サイト</span><small>login.example.com</small></div>
+            <span class="guide" style="--col:1" aria-hidden="true"></span>
+            <span class="guide" style="--col:2" aria-hidden="true"></span>
+            <span class="guide" style="--col:3" aria-hidden="true"></span>
+            <div class="signal" style="--start:1;--span:2;--row:2"><span class="message"><span class="step-number" aria-hidden="true">1</span>偽サイトにパスワードを入力</span></div>
+            <div class="signal" style="--start:2;--span:2;--row:3"><span class="message"><span class="step-number" aria-hidden="true">2</span>盗んだパスワードでログイン</span></div>
+            <div class="event is-verify" style="--start:3;--span:1;--row:4"><span class="step-number" aria-hidden="true">3</span>パスワードの検証に成功</div>
+          </div>
+          </div><figcaption>パスワードだけで認証する場合、攻撃者は盗んだパスワードで正規サイトにログインできる。</figcaption>
+        </figure>
+        <p class="source">出典　<a href="https://www.antiphishing.jp/consumer/abt_phishing.html">フィッシング対策協議会「フィッシングとは」</a>、<a href="https://www.ipa.go.jp/security/anshin/attention/2025/mgdayori20250828.html">IPA「インターネットサービスへの不正ログインによる被害が増加中」</a></p>
+      </section>
+
+      <section id="two-factor" aria-labelledby="two-factor-title">
+        <h3 id="two-factor-title">2要素認証なら、パスワードだけを盗まれてもログインされない</h3>
+        <p>2要素認証（2FA）では、異なる種類の認証要素を二つ確認する。例えば、パスワードを知っていることと、登録済みの電話番号でSMSを受け取れることを確認する。確認コードには、SMSで届くコードのほか、認証アプリが生成するワンタイムパスワード（OTP）も使われる。</p>
+        <p>この構成では、パスワードだけを入手した攻撃者は確認コードを提示できないため、ログインできない。</p>
+        <figure class="diagram">
+          <div class="diagram-scroll" tabindex="0" aria-label="処理の流れ"><div class="lanes" style="--bottom:7">
+            <div class="actor" data-role="user" style="--col:1"><span class="actor-icon icon-person" aria-hidden="true"></span><span class="actor-name">利用者・ブラウザ</span></div>
+            <div class="actor" data-role="attacker" style="--col:2"><span class="actor-icon icon-attacker" aria-hidden="true"><i>!</i></span><span class="actor-name">攻撃者の偽サイト</span><small>login.evil-example.com</small></div>
+            <div class="actor" data-role="server" style="--col:3"><span class="actor-icon icon-server" aria-hidden="true"></span><span class="actor-name">正規サイト</span><small>login.example.com</small></div>
+            <span class="guide" style="--col:1" aria-hidden="true"></span>
+            <span class="guide" style="--col:2" aria-hidden="true"></span>
+            <span class="guide" style="--col:3" aria-hidden="true"></span>
+            <div class="signal" style="--start:1;--span:2;--row:2"><span class="message"><span class="step-number" aria-hidden="true">1</span>偽サイトにパスワードを入力</span></div>
+            <div class="signal" style="--start:2;--span:2;--row:3"><span class="message"><span class="step-number" aria-hidden="true">2</span>盗んだパスワードでログイン</span></div>
+            <div class="signal back" style="--start:2;--span:2;--row:4"><span class="message"><span class="step-number" aria-hidden="true">3</span>確認コードの入力を要求</span></div>
+            <div class="event" style="--start:2;--span:1;--row:5"><span class="step-number" aria-hidden="true">4</span>確認コードを持っていない</div>
+            <div class="event is-stop" style="--start:3;--span:1;--row:6"><span class="step-number" aria-hidden="true">5</span>確認コードを検証できず、ログインを拒否</div>
+          </div>
+          </div><figcaption>利用者が確認コードを攻撃者に渡していなければ、盗まれたパスワードだけではログインできない。</figcaption>
+        </figure>
+        <p class="source">出典　<a href="https://pages.nist.gov/800-63-4/sp800-63b/authenticators/">NIST SP 800-63B-4 §3.1.3～§3.1.5</a></p>
+      </section>
+
+      <section id="phishing" aria-labelledby="phishing-title">
+        <h3 id="phishing-title">確認コードもその場で転送されると、2要素認証を突破される</h3>
+        <p class="lead">リアルタイムフィッシングは、利用者と正規サイトの間に攻撃者が入る中間者攻撃の一つである。攻撃者は偽サイトで受け取ったパスワードと確認コードを、その場で正規サイトに転送する。正規サイトは、受け取った値から利用者が最初に入力したページを判別できない。コードが未使用で有効期限内なら、攻撃者は利用者としてログインできる。</p>
+        <figure class="diagram">
+          <div class="diagram-scroll" tabindex="0" aria-label="処理の流れ"><div class="lanes" style="--bottom:9">
+            <div class="actor" data-role="user" style="--col:1"><span class="actor-icon icon-person" aria-hidden="true"></span><span class="actor-name">利用者・ブラウザ</span></div>
+            <div class="actor" data-role="attacker" style="--col:2"><span class="actor-icon icon-attacker" aria-hidden="true"><i>!</i></span><span class="actor-name">攻撃者の偽サイト</span><small>login.evil-example.com</small></div>
+            <div class="actor" data-role="server" style="--col:3"><span class="actor-icon icon-server" aria-hidden="true"></span><span class="actor-name">正規サイト</span><small>login.example.com</small></div>
+            <span class="guide" style="--col:1" aria-hidden="true"></span>
+            <span class="guide" style="--col:2" aria-hidden="true"></span>
+            <span class="guide" style="--col:3" aria-hidden="true"></span>
+            <div class="signal" style="--start:1;--span:2;--row:2"><span class="message"><span class="step-number" aria-hidden="true">1</span>パスワードを入力</span></div>
+            <div class="signal" style="--start:2;--span:2;--row:3"><span class="message"><span class="step-number" aria-hidden="true">2</span>パスワードをその場で転送</span></div>
+            <div class="signal back" style="--start:2;--span:2;--row:4"><span class="message"><span class="step-number" aria-hidden="true">3</span>確認コードの入力を要求</span></div>
+            <div class="signal back" style="--start:1;--span:2;--row:5"><span class="message"><span class="step-number" aria-hidden="true">4</span>正規サイトと同じ入力要求を表示</span></div>
+            <div class="signal" style="--start:1;--span:2;--row:6"><span class="message"><span class="step-number" aria-hidden="true">5</span>確認コードを入力</span></div>
+            <div class="signal" style="--start:2;--span:2;--row:7"><span class="message"><span class="step-number" aria-hidden="true">6</span>未使用のコードを期限内に転送</span></div>
+            <div class="event is-verify" style="--start:3;--span:1;--row:8"><span class="step-number" aria-hidden="true">7</span>パスワードと確認コードの検証に成功</div>
+          </div>
+          </div><figcaption>攻撃者は正規サイトのログイン処理を進めながら、利用者が入力した値を中継する。コードを盗んでから時間を置いて使う必要がない。</figcaption>
+        </figure>
+        <p class="takeaway"><strong>利用者が入力するパスワードや確認コードは、入力先のサイトを限定できない。</strong> 偽サイトに入力すると、攻撃者はその値をそのまま正規サイトへ転送できる。コードの有効期限を短くしても、期限内に中継する攻撃は防げない。SMSの確認コードも、認証アプリのOTPも、この点は同じである。</p>
+        <p class="source">出典　<a href="https://pages.nist.gov/800-63-4/sp800-63b/authenticators/#phishing-resistance">NIST SP 800-63B-4 §3.2.5</a></p>
+      </section>
+
+      <section id="passkey-phishing" aria-labelledby="passkey-phishing-title">
+        <h3 id="passkey-phishing-title">パスキーは、利用者の注意力に頼らずフィッシングを防ぐ</h3>
+        <p class="lead">パスキーでは、ログイン先が登録先のサイトかをシステムが確認する。利用者が偽サイトに誘導されても、正規サイト用のパスキーの使用は拒否され、攻撃者は不正ログインに使えるデータを得られない。</p>
+        <figure class="diagram">
+          <div class="diagram-scroll" tabindex="0" aria-label="処理の流れ"><div class="lanes" style="--bottom:5">
+            <div class="actor" data-role="user" style="--col:1"><span class="actor-icon icon-person" aria-hidden="true"></span><span class="actor-name">利用者・ブラウザ</span></div>
+            <div class="actor" data-role="attacker" style="--col:2"><span class="actor-icon icon-attacker" aria-hidden="true"><i>!</i></span><span class="actor-name">偽サイト</span><small>login.evil-example.com</small></div>
+            <div class="actor" data-role="server" style="--col:3"><span class="actor-icon icon-server" aria-hidden="true"></span><span class="actor-name">正規サイト</span><small>login.example.com</small></div>
+            <span class="guide" style="--col:1" aria-hidden="true"></span>
+            <span class="guide" style="--col:2" aria-hidden="true"></span>
+            <span class="guide" style="--col:3" aria-hidden="true"></span>
+            <div class="signal" style="--start:1;--span:2;--row:2"><span class="message"><span class="step-number" aria-hidden="true">1</span>利用者がログインしようとする</span></div>
+            <div class="signal back" style="--start:1;--span:2;--row:3"><span class="message"><span class="step-number" aria-hidden="true">2</span>正規サイト用のパスキーを要求</span></div>
+            <div class="event is-stop" style="--start:1;--row:4"><span class="step-number" aria-hidden="true">3</span>ブラウザが要求を拒否</div>
+          </div>
+          </div><figcaption>攻撃者は正規サイトへの不正ログインに使えるデータを得られない。検証の仕組みは<a href="#trust">第2章</a>に示す。</figcaption>
+        </figure>
+        <p class="source">出典　<a href="https://pages.nist.gov/800-63-4/sp800-63b/authenticators/#phishing-resistance">NIST SP 800-63B-4 §3.2.5</a>、<a href="https://www.w3.org/TR/webauthn-3/#sctn-getAssertion">W3C WebAuthn §7.2</a></p>
+      </section>
+
+    </section>
+
+    <section class="chapter" id="mechanism" aria-labelledby="mechanism-title">
+      <h2 id="mechanism-title"><span class="chapter-number">2.</span>パスキーは、ドメイン検証と署名でフィッシングを防ぐ</h2>
+      <section id="passkey-overview" aria-labelledby="passkey-overview-title">
+        <h3 id="passkey-overview-title">公開鍵をアカウントにひも付け、対応する秘密鍵でログインする</h3>
+        <p class="lead">パスキーは公開鍵暗号を使う。事前に利用者側で鍵ペアを作り、秘密鍵を保持する。サーバーには公開鍵を利用者のアカウントにひも付けて保存しておく。ログイン時には、利用者側の秘密鍵で署名し、サーバーが保存した公開鍵で検証する。</p>
+        <p>利用者側で鍵の作成・保管・署名を行うのが認証器である。次の図は、事前準備とログインで、認証器とサーバーがそれぞれ何を行うかを示す。</p>
+        <figure class="diagram overview-diagram">
+          <div class="overview-scroll" tabindex="0" aria-label="パスキーの事前準備とログインの全体像">
+            <div class="overview-phase">
+              <h4>事前準備</h4>
+              <div class="overview-pair">
+<div class="overview-card">
+                  <span class="actor-icon icon-device" aria-hidden="true"></span>
+                  <span class="actor-name">利用者の認証器</span>
+                  <span class="key-note secret">秘密鍵を保持</span>
+                  <p>鍵ペアを作る</p>
+                </div>
+                <div class="overview-transfer"><span>公開鍵を送る</span><span class="overview-arrow" aria-hidden="true"></span></div>
+<div class="overview-card">
+                  <span class="actor-icon icon-server" aria-hidden="true"></span>
+                  <span class="actor-name">サーバー</span>
+                  <span class="key-note public">公開鍵を保存</span>
+                  <p>利用者のアカウントにひも付ける</p>
+                </div>
+              </div>
+            </div>
+            <div class="overview-phase">
+              <h4>ログイン</h4>
+              <div class="overview-pair">
+<div class="overview-card">
+                  <span class="actor-icon icon-device" aria-hidden="true"></span>
+                  <span class="actor-name">利用者の認証器</span>
+                  <span class="key-note secret">同じ秘密鍵を使用</span>
+                  <p>ログイン時のデータに署名する</p>
+                </div>
+                <div class="overview-transfer"><span>署名と検証対象のデータを送る</span><span class="overview-arrow" aria-hidden="true"></span></div>
+<div class="overview-card">
+                  <span class="actor-icon icon-server" aria-hidden="true"></span>
+                  <span class="actor-name">サーバー</span>
+                  <span class="key-note public">保存した公開鍵を使用</span>
+                  <p>署名を検証し、アカウントの利用者を認証する</p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <figcaption>サーバーに保存した公開鍵と、認証器が保持する秘密鍵が一対になる。図は鍵と署名の関係を示し、ブラウザ経由の通信やログイン先の検証は後の節で説明する。</figcaption>
+        </figure>
+        <p class="source">出典　<a href="https://www.w3.org/TR/webauthn-3/#sctn-registering-a-new-credential">W3C WebAuthn §7.1</a>、<a href="https://www.w3.org/TR/webauthn-3/#sctn-getAssertion">§7.2</a></p>
+      </section>
+
+      <section id="digital-signatures" aria-labelledby="digital-signatures-title">
+        <h3 id="digital-signatures-title">前提知識: 公開鍵暗号(電子署名)の概説</h3>
+        <p class="lead">電子署名では、対になる秘密鍵と公開鍵を使う。秘密鍵を持つ者がデータに署名し、公開鍵を持つ者は誰でもその署名を検証できる。</p>
+        <figure class="diagram signature-overview">
+          <div class="signature-operation">
+            <h4>署名する</h4>
+            <div class="signature-flow">
+              <div class="signature-port"><span class="signature-label">入力</span><p>署名対象のデータ<br>秘密鍵</p></div>
+              <span class="signature-arrow" aria-hidden="true"></span>
+              <div class="signature-box">署名処理</div>
+              <span class="signature-arrow" aria-hidden="true"></span>
+              <div class="signature-port"><span class="signature-label">出力</span><p>署名</p></div>
+            </div>
+          </div>
+          <div class="signature-operation">
+            <h4>検証する</h4>
+            <div class="signature-flow">
+              <div class="signature-port"><span class="signature-label">入力</span><p>検証対象のデータ<br>署名<br>公開鍵</p></div>
+              <span class="signature-arrow" aria-hidden="true"></span>
+              <div class="signature-box">検証処理</div>
+              <span class="signature-arrow" aria-hidden="true"></span>
+              <div class="signature-port"><span class="signature-label">出力</span><p>成功 または 失敗</p></div>
+            </div>
+          </div>
+          <figcaption>署名処理と検証処理の入力・出力。署名する側は秘密鍵を保持し、検証する側には公開鍵、データ、署名を渡す。</figcaption>
+        </figure>
+        <p class="takeaway"><strong>検証が成功すると、そのデータが、検証に使った公開鍵に対応する秘密鍵で署名されたことが分かる。</strong> 適切な署名方式と安全な鍵を使う前提で、対応する秘密鍵を持たない者が検証に成功する署名を作ることは、計算上困難である。</p>
+        <p>検証するデータ、署名、公開鍵の組み合わせが正しい場合に検証は成功する。データを署名後に書き換えたり、別の鍵ペアの公開鍵で検証したりすると、検証は失敗する。</p>
+        <p class="source">出典　<a href="https://csrc.nist.gov/glossary/term/digital_signature">NIST CSRC「Digital signature」</a>、<a href="https://www.rfc-editor.org/rfc/rfc8032#section-3">RFC 8032 §3 署名と検証の入力・出力</a></p>
+      </section>
+
+      <section id="registration" aria-labelledby="registration-title">
+        <h3 id="registration-title">公開鍵をアカウントにひも付け、秘密鍵を認証器に保持する</h3>
+        <p class="lead">サーバーは認証器が作った鍵ペアの公開鍵を受け取り、利用者のアカウントにひも付けて保存する。このひも付けをパスキーの登録と呼ぶ。これにより、以後のログインでどの公開鍵を使って署名を検証するかが決まる。</p>
+        <p>認証器は秘密鍵を保持し、後のログインで署名する。端末内の認証器や外付けのセキュリティキーを利用でき、Webサイトはブラウザを介して認証器に鍵の作成を依頼する。</p>
+        <p>この鍵の作成やログインの処理をWebサイトから利用するためのブラウザAPIを定めた仕様が、WebAuthnである。次の図は、Webサイトが鍵の作成を依頼してから、サーバーが公開鍵をアカウントにひも付けるまでを示す。</p>
+        <figure class="diagram">
+          <div class="diagram-scroll" tabindex="0" aria-label="処理の流れ"><div class="lanes four" style="--bottom:8">
+            <div class="actor" data-role="user" style="--col:1"><span class="actor-icon icon-person" aria-hidden="true"></span><span class="actor-name">利用者</span></div>
+            <div class="actor" data-role="authenticator" style="--col:2"><span class="actor-icon icon-device" aria-hidden="true"></span><span class="actor-name">認証器</span><span class="key-note secret">秘密鍵を生成・保管</span></div>
+            <div class="actor" data-role="browser" style="--col:3"><span class="actor-icon icon-browser" aria-hidden="true"></span><span class="actor-name">ブラウザ</span></div>
+            <div class="actor" data-role="server" style="--col:4"><span class="actor-icon icon-server" aria-hidden="true"></span><span class="actor-name">正規サイト</span><span class="key-note public">公開鍵を登録</span></div>
+            <span class="guide" style="--col:1" aria-hidden="true"></span>
+            <span class="guide" style="--col:2" aria-hidden="true"></span>
+            <span class="guide" style="--col:3" aria-hidden="true"></span>
+            <span class="guide" style="--col:4" aria-hidden="true"></span>
+            <div class="signal back" style="--start:3;--span:2;--row:2"><span class="message"><span class="step-number" aria-hidden="true">1</span>登録オプションを返す</span></div>
+            <div class="signal back" style="--start:2;--span:2;--row:3"><span class="message"><span class="step-number" aria-hidden="true">2</span>鍵の作成を依頼</span></div>
+            <div class="signal" style="--start:1;--span:2;--row:4"><span class="message"><span class="step-number" aria-hidden="true">3</span>PINや生体認証などで承認</span></div>
+            <div class="event" style="--start:2;--row:5"><span class="step-number" aria-hidden="true">4</span>鍵ペアを生成</div>
+            <div class="signal" style="--start:2;--span:2;--row:6"><span class="message"><span class="step-number" aria-hidden="true">5</span>登録結果を返す</span></div>
+            <div class="signal" style="--start:3;--span:2;--row:7"><span class="message"><span class="step-number" aria-hidden="true">6</span>登録結果を送信</span></div>
+          </div>
+          </div><figcaption>登録を許可された利用者の例。サーバーは登録時のデータを検証し、公開鍵とクレデンシャルIDを利用者のアカウントにひも付けて保存する。</figcaption>
+        </figure>
+        <div class="reading-list">
+          <div><h4>認証器が保持するもの</h4><p>秘密鍵をRP IDにひも付けて保持する。RP IDは、その鍵を使える範囲を定めるドメイン名である。</p></div>
+          <div><h4>サーバーが保持するもの</h4><p>登録した公開鍵とクレデンシャルIDを保持する。ログイン時には、クレデンシャルIDから署名の検証に使う公開鍵を特定する。</p></div>
+        </div>
+        <p class="source">出典　<a href="https://www.w3.org/TR/webauthn-3/#sctn-registering-a-new-credential">W3C WebAuthn §7.1</a></p>
+      </section>
+
+      <section id="authentication" aria-labelledby="authentication-title">
+        <h3 id="authentication-title">ログイン時に認証器が署名し、サーバーが登録済みの公開鍵で検証する</h3>
+        <p class="lead">公開鍵をアカウントにひも付けたサーバーは、ログイン時にその公開鍵で署名を検証する。今回のログイン要求に対して秘密鍵を使えたことを確認するため、サーバーはチャレンジと呼ばれるランダムな値を発行する。</p>
+        <p>認証器は、そのチャレンジを含むデータに登録済みの秘密鍵で署名する。サーバーは登録済みの公開鍵で署名を検証し、チャレンジが今回発行した値と一致することを確認する。これにより、以前のログインで作られた署名を再利用する攻撃を防ぐ。</p>
+        <p>さらに、どのサイトで認証したかも検証できるよう、署名の対象にはRP IDのハッシュと、WebAuthnを呼び出したページのオリジンを含める。オリジンはスキーム・ホスト・ポートの組である。この例では、RP IDを <code>login.example.com</code>、オリジンを <code>https://login.example.com</code> とする。</p>
+        <p>WebAuthnでは、このように署名と検証に必要なデータをサーバーへ提示するものをアサーション（authentication assertion）と呼ぶ。次の図は、チャレンジの発行からアサーションの検証までの流れを示す。</p>
+        <div data-switcher>
+          <div class="segmented" role="group" aria-label="正規サイトと偽サイトの比較" hidden>
+            <button type="button" aria-controls="auth-real" aria-pressed="true">正規サイトで認証</button>
+            <button type="button" aria-controls="auth-fake" aria-pressed="false">偽サイトが正規サイトのRP IDを指定</button>
+          </div>
+          <div class="flow-panels">
+            <section id="auth-real" aria-labelledby="auth-real-title">
+              <h4 class="panel-title" id="auth-real-title">正規サイト</h4>
+              <figure class="diagram">
+                <div class="diagram-scroll" tabindex="0" aria-label="処理の流れ"><div class="lanes four" style="--bottom:8">
+                  <div class="actor" data-role="user" style="--col:1"><span class="actor-icon icon-person" aria-hidden="true"></span><span class="actor-name">利用者</span></div>
+                  <div class="actor" data-role="authenticator" style="--col:2"><span class="actor-icon icon-device" aria-hidden="true"></span><span class="actor-name">認証器</span><span class="key-note secret">秘密鍵を保管</span></div>
+                  <div class="actor" data-role="browser" style="--col:3"><span class="actor-icon icon-browser" aria-hidden="true"></span><span class="actor-name">ブラウザ</span><span class="actor-note">RP IDを照合</span></div>
+                  <div class="actor" data-role="server" style="--col:4"><span class="actor-icon icon-server" aria-hidden="true"></span><span class="actor-name">正規サイト</span><small>login.example.com</small><span class="key-note public">登録済み公開鍵</span></div>
+                  <span class="guide" style="--col:1" aria-hidden="true"></span>
+                  <span class="guide" style="--col:2" aria-hidden="true"></span>
+                  <span class="guide" style="--col:3" aria-hidden="true"></span>
+                  <span class="guide" style="--col:4" aria-hidden="true"></span>
+                  <div class="signal back" style="--start:3;--span:2;--row:2"><span class="message"><span class="step-number" aria-hidden="true">1</span>チャレンジとRP IDを返す</span></div>
+                  <div class="signal back" style="--start:2;--span:2;--row:3"><span class="message"><span class="step-number" aria-hidden="true">2</span>RP IDを検証し署名を依頼</span></div>
+                  <div class="signal" style="--start:1;--span:2;--row:4"><span class="message"><span class="step-number" aria-hidden="true">3</span>PINや生体認証などで承認</span></div>
+                  <div class="signal" style="--start:2;--span:2;--row:5"><span class="message"><span class="step-number" aria-hidden="true">4</span>署名と認証器データを返す</span></div>
+                  <div class="signal" style="--start:3;--span:2;--row:6"><span class="message"><span class="step-number" aria-hidden="true">5</span>アサーションを送信</span></div>
+                  <div class="event is-verify" style="--start:4;--row:7"><span class="step-number" aria-hidden="true">6</span>アサーションを検証</div>
+                </div>
+              </div></figure>
+            </section>
+            <section id="auth-fake" aria-labelledby="auth-fake-title">
+              <h4 class="panel-title" id="auth-fake-title">偽サイトが正規サイトのRP IDを指定</h4>
+              <figure class="diagram">
+                <div class="diagram-scroll" tabindex="0" aria-label="処理の流れ"><div class="lanes four" style="--bottom:6">
+                  <div class="actor" data-role="user" style="--col:1"><span class="actor-icon icon-person" aria-hidden="true"></span><span class="actor-name">利用者</span></div>
+                  <div class="actor" data-role="authenticator" style="--col:2"><span class="actor-icon icon-device" aria-hidden="true"></span><span class="actor-name">認証器</span><span class="key-note secret">秘密鍵を保管</span></div>
+                  <div class="actor" data-role="browser" style="--col:3"><span class="actor-icon icon-browser" aria-hidden="true"></span><span class="actor-name">ブラウザ</span><span class="actor-note">RP IDを照合</span></div>
+                  <div class="actor" data-role="attacker" style="--col:4"><span class="actor-icon icon-attacker" aria-hidden="true"><i>!</i></span><span class="actor-name">偽サイト</span><small>login.evil-example.com</small></div>
+                  <span class="guide" style="--col:1" aria-hidden="true"></span>
+                  <span class="guide" style="--col:2" aria-hidden="true"></span>
+                  <span class="guide" style="--col:3" aria-hidden="true"></span>
+                  <span class="guide" style="--col:4" aria-hidden="true"></span>
+                  <div class="signal back" style="--start:3;--span:2;--row:2"><span class="message"><span class="step-number" aria-hidden="true">1</span>正規サイトのRP IDを指定</span></div>
+                  <div class="event is-stop" style="--start:3;--row:3"><span class="step-number" aria-hidden="true">2</span>呼び出し元のドメインとRP IDを照合して拒否</div>
+                  <div class="event is-stop" style="--start:2;--row:4"><span class="step-number" aria-hidden="true">3</span>署名依頼が届かない</div>
+                  <div class="event is-stop" style="--start:4;--row:5"><span class="step-number" aria-hidden="true">4</span>正規サイト用の署名を取得できない</div>
+                </div>
+                </div><figcaption>偽サイトが自分のRP IDを指定して署名を得た場合は、<a href="#trust">正規サイトがアサーションを拒否する</a>。</figcaption>
+              </figure>
+            </section>
+          </div>
+        </div>
+        <p class="takeaway">署名の対象に含める情報は、認証器とブラウザが分担して記録する。認証器は、自分が記録した認証器データと、ブラウザが作った <code>clientDataJSON</code> のハッシュを連結して署名する。</p>
+        <div class="signing" aria-label="認証器が署名するデータ">
+          <div><code>authenticatorData</code> RP IDのハッシュを格納する <code>rpIdHash</code> や、PIN・生体認証などによる利用者確認の結果を含む。</div>
+          <span aria-hidden="true">＋</span>
+          <div><code>SHA-256(clientDataJSON)</code> ブラウザがオリジンやチャレンジを記録した <code>clientDataJSON</code> のハッシュ。</div>
+        </div>
+        <p class="takeaway">サーバーはクレデンシャルIDに対応する公開鍵で署名を検証し、オリジンとRP IDのハッシュを期待値と照合する。チャレンジが今回発行した値と一致することも確認し、過去のアサーションの再利用を防ぐ。PINや生体認証などによる利用者確認を要求した場合は、その結果を示すUVフラグも確認する。</p>
+        <details>
+          <summary>ブラウザAPIでアサーションを取得する場合</summary>
+          <p>WebサイトのJavaScriptから <code>navigator.credentials.get()</code> を呼び出すと、パスキーによる認証が成功した場合に <code>PublicKeyCredential</code> を取得できる。その <code>id</code> にはクレデンシャルIDのBase64url表現が入る。<code>response</code> は <code>AuthenticatorAssertionResponse</code> 型のレスポンスで、署名、認証器データ、<code>clientDataJSON</code> を含む。Webサイトはこれらをサーバーに送り、検証を依頼する。</p>
+        </details>
+        <p class="source">出典　<a href="https://www.w3.org/TR/webauthn-3/#iface-authenticatorassertionresponse">W3C WebAuthn §5.2.2 アサーションのレスポンス</a>、<a href="https://www.w3.org/TR/webauthn-3/#sctn-getAssertion">§7.2 アサーションの検証</a></p>
+      </section>
+
+      <section id="trust" aria-labelledby="trust-title">
+        <h3 id="trust-title">偽サイトで作った署名を正規サイトで使えない理由</h3>
+        <p class="lead">偽サイトが正規サイトのRP IDを指定する場合と、自分のRP IDを指定する場合を比べる。</p>
+        <div class="verification-step">
+          <h4>偽サイトが正規サイトのRP IDを指定すると、ブラウザが拒否する</h4>
+          <p>ブラウザは、WebAuthnを呼び出したページのオリジンからドメイン名を取得する。通常は、そのドメイン名か、公開サフィックスを除いた親ドメイン名をRP IDとして指定できる。例えば <code>login.evil-example.com</code> のページなら、<code>login.evil-example.com</code> や <code>evil-example.com</code> を指定できる。</p>
+          <p>この例の <code>login.example.com</code> は、<code>login.evil-example.com</code> と同じドメインでも親ドメインでもない。正規サイトは別ドメインからの呼び出しを許可する設定もしていないため、ブラウザは認証器に署名を依頼する前に拒否する。</p>
+        </div>
+        <div class="verification-step">
+          <h4>偽サイト用の鍵で署名しても、正規サイトの検証は通らない</h4>
+          <p class="lead">利用者が偽サイト用のパスキーを登録済みで、その鍵を使って署名したとする。偽サイトが正規サイトのチャレンジを使ったとしても、正規サイトは次の検証でアサーションを拒否する。</p>
+          <div class="compare-wrap">
+            <table aria-label="偽サイトのアサーションと正規サイトの検証条件">
+              <thead><tr><th scope="col">検証項目</th><th scope="col">偽サイトのアサーション</th><th scope="col">正規サイトが受け入れる値・条件</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">オリジン</th><td><code>https://login.evil-example.com</code></td><td><code>https://login.example.com</code></td></tr>
+                <tr><th scope="row">RP IDのハッシュ</th><td><code>SHA-256(login.evil-example.com)</code></td><td><code>SHA-256(login.example.com)</code></td></tr>
+                <tr><th scope="row">クレデンシャルIDと署名</th><td>偽サイト用のクレデンシャルIDと、その秘密鍵で作った署名</td><td>クレデンシャルIDが正規サイトに登録されており、対応する公開鍵で署名を検証できること</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="takeaway"><strong>オリジンやRP IDのハッシュを書き換えると、署名の検証に失敗する。</strong> どちらの値も認証器が署名したデータに含まれるためである。書き換えたデータに偽サイト用の秘密鍵で署名し直しても、正規サイトに登録した公開鍵では検証できない。</p>
+        </div>
+        <p class="source">出典　<a href="https://www.w3.org/TR/webauthn-3/#sctn-getAssertion">W3C WebAuthn §7.2 アサーションの検証</a>、<a href="https://www.w3.org/TR/webauthn-3/">§5.1.4.1 ブラウザの処理、§13.4.9 オリジンの検証</a>、<a href="https://pages.nist.gov/800-63-4/sp800-63b/authenticators/#phishing-resistance">NIST SP 800-63B-4 §3.2.5</a></p>
+      </section>
+    </section>
+
+    <section class="chapter" id="key-management" aria-labelledby="key-management-title">
+      <h2 id="key-management-title"><span class="chapter-number">3.</span>パスキーの同期は端末紛失に備えられるが、同期サービスへの依存が生じる</h2>
+      <section id="device-loss" aria-labelledby="device-loss-title">
+        <h3 id="device-loss-title">同期しないパスキーは、認証器を失うと使えなくなる</h3>
+        <p>パスキーでログインするには、登録済みの公開鍵に対応する秘密鍵で署名する必要がある。秘密鍵を一つの認証器に保持し、別の端末に同期しないパスキーを、デバイス固定型のパスキーと呼ぶ。その認証器を紛失・故障で使えなくなると、そのパスキーではログインできない。</p>
+        <p>別の認証器に予備のパスキーを登録してあれば、予備のパスキーでログインできる。利用できる認証手段がほかになければ、Webサービスのアカウント復旧手続きを経て、新しいパスキーを登録する必要がある。</p>
+        <p class="source">出典　<a href="https://pages.nist.gov/800-63-4/sp800-63b/events/">NIST SP 800-63B-4 §4 認証器の追加・紛失・復旧</a></p>
+      </section>
+
+      <section id="sync" aria-labelledby="sync-title">
+        <h3 id="sync-title">秘密鍵をクラウド経由で同期すると、複数の端末で同じパスキーを使える</h3>
+        <p>クラウドサービスを通じて秘密鍵を含むデータを複数の端末に同期し、それぞれの端末で使えるパスキーを、同期パスキーと呼ぶ。iCloudキーチェーンなどが、この同期を提供する。</p>
+        <p>新しい端末でも、同期サービスにサインインし、そのサービスが求める本人確認を済ませれば、同じパスキーを利用できる。元の端末を紛失した場合も、ログイン先のWebサービスにパスキーを登録し直す必要はない。</p>
+        <p class="lead">図の上段では端末Aにだけ秘密鍵があり、下段ではクラウド経由の同期により両方の端末に同じ秘密鍵がある。下段は、同期を済ませた後に端末Aを紛失しても、端末Bでログインを続けられる。</p>
+        <figure class="diagram">
+          <div class="key-sync-scroll" tabindex="0" aria-label="秘密鍵を同期する経路と、端末紛失時の違い"><svg class="key-sync-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 700" role="img" aria-labelledby="key-sync-svg-title key-sync-svg-desc">
+            <title id="key-sync-svg-title">デバイス固定型と同期型で、秘密鍵を利用できる端末が異なる</title>
+            <desc id="key-sync-svg-desc">上段のデバイス固定型は端末Aの認証器にだけ秘密鍵があり、端末Bへ同期しない。端末Aを紛失すると、このパスキーではログインできない。下段の同期型は、暗号化した秘密鍵をクラウド経由で端末Aと端末Bの間で同期する。両端末の秘密鍵は同じで、それぞれの端末で署名する。端末Aを紛失しても、同期済みの端末Bで引き続きログインできる。</desc>
+            <defs>
+              <marker id="key-sync-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1 L8 5 L1 9" fill="none" stroke="#a100ff" stroke-width="1.6" stroke-linejoin="round"/></marker>
+              <g id="key-sync-key" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="8" r="5"/><path d="M12 8h15m-5 0v5m-6-5v4"/></g>
+              <g id="key-sync-device" fill="none" stroke="#6b6074" stroke-width="1.6"><rect x="0" y="0" width="40" height="26" rx="3"/><path d="M20 26v5m-12 0h24"/></g>
+            </defs>
+
+            <rect x="1" y="1" width="718" height="264" rx="12" fill="#fcfbfe" stroke="#ddd4e6"/>
+            <text x="24" y="32" class="ks-title">デバイス固定型</text>
+            <text x="24" y="55" class="ks-subtitle">秘密鍵は端末Aの認証器内に保持</text>
+            <g transform="translate(50 80)">
+              <rect width="180" height="116" rx="10" fill="#fff" stroke="#ad99bd"/>
+              <use href="#key-sync-device" x="70" y="12"/>
+              <text x="90" y="66" class="ks-device-name">端末A</text>
+              <rect x="25" y="78" width="130" height="27" rx="7" fill="#f4e8fd" stroke="#d7b1ee"/>
+              <use href="#key-sync-key" x="36" y="83" color="#6200a4"/>
+              <text x="105" y="97" class="ks-key-name">秘密鍵</text>
+            </g>
+            <path d="M246 143H474" fill="none" stroke="#b6acbe" stroke-width="1.8" stroke-dasharray="6 5"/>
+            <text x="360" y="117" class="ks-link-label">同期しない</text>
+            <circle cx="360" cy="143" r="15" fill="#fcfbfe" stroke="#b6acbe"/>
+            <path d="M354 137l12 12m0-12l-12 12" stroke="#6b6074" stroke-width="2" stroke-linecap="round"/>
+            <g transform="translate(490 80)">
+              <rect width="180" height="116" rx="10" fill="#fff" stroke="#d3cdd8"/>
+              <use href="#key-sync-device" x="70" y="12"/>
+              <text x="90" y="66" class="ks-device-name">端末B</text>
+              <rect x="25" y="78" width="130" height="27" rx="7" fill="#f6f6f6" stroke="#b6acbe" stroke-dasharray="4 3"/>
+              <text x="90" y="97" class="ks-empty-key">秘密鍵なし</text>
+            </g>
+            <rect x="24" y="212" width="672" height="33" rx="6" fill="#efedf1"/>
+            <text x="360" y="234" class="ks-outcome">端末Aを紛失 → 端末Bには鍵がなく、このパスキーではログインできない</text>
+
+            <rect x="1" y="285" width="718" height="414" rx="12" fill="#fcfbfe" stroke="#ddd4e6"/>
+            <text x="24" y="317" class="ks-title">同期型</text>
+            <text x="24" y="340" class="ks-subtitle">クラウドを経由して、同じ秘密鍵を複数の端末で利用</text>
+            <g transform="translate(270 360)">
+              <path d="M27 70C-8 70-9 25 22 22C27-7 67-7 78 10C106-10 141 3 145 27C185 22 192 70 155 70Z" fill="#f4e8fd" stroke="#c4a1dc" stroke-width="1.6"/>
+              <text x="90" y="35" class="ks-cloud-name">同期サービス</text>
+              <text x="90" y="56" class="ks-cloud-detail">暗号化した秘密鍵</text>
+            </g>
+            <path d="M140 480V449Q140 404 254 404" fill="none" stroke="#a100ff" stroke-width="2.2" marker-start="url(#key-sync-arrow)" marker-end="url(#key-sync-arrow)"/>
+            <path d="M466 404Q580 404 580 449V480" fill="none" stroke="#a100ff" stroke-width="2.2" marker-start="url(#key-sync-arrow)" marker-end="url(#key-sync-arrow)"/>
+            <text x="222" y="463" class="ks-sync-label">暗号化して同期</text>
+            <text x="498" y="463" class="ks-sync-label">暗号化して同期</text>
+            <g transform="translate(50 495)">
+              <rect width="180" height="116" rx="10" fill="#fff" stroke="#ad99bd"/>
+              <use href="#key-sync-device" x="70" y="12"/>
+              <text x="90" y="66" class="ks-device-name">端末A</text>
+              <rect x="25" y="78" width="130" height="27" rx="7" fill="#f4e8fd" stroke="#d7b1ee"/>
+              <use href="#key-sync-key" x="36" y="83" color="#6200a4"/>
+              <text x="105" y="97" class="ks-key-name">同じ秘密鍵</text>
+            </g>
+            <g transform="translate(490 495)">
+              <rect width="180" height="116" rx="10" fill="#fff" stroke="#ad99bd"/>
+              <use href="#key-sync-device" x="70" y="12"/>
+              <text x="90" y="66" class="ks-device-name">端末B</text>
+              <rect x="25" y="78" width="130" height="27" rx="7" fill="#f4e8fd" stroke="#d7b1ee"/>
+              <use href="#key-sync-key" x="36" y="83" color="#6200a4"/>
+              <text x="105" y="97" class="ks-key-name">同じ秘密鍵</text>
+            </g>
+            <text x="140" y="634" class="ks-local-signing">端末内の秘密鍵で署名</text>
+            <text x="580" y="634" class="ks-local-signing">端末内の秘密鍵で署名</text>
+            <rect x="24" y="650" width="672" height="33" rx="6" fill="#f1e4fb"/>
+            <text x="360" y="672" class="ks-outcome">端末Aを紛失 → 同期済みの端末Bから引き続きログインできる</text>
+          </svg></div>
+          <figcaption>二つの構成は別々の例である。デバイス固定型は、予備のパスキーがない場合を示す。同期型でも、署名は各端末が保持する秘密鍵で行う。</figcaption>
+        </figure>
+        <p class="source">出典　<a href="https://developer.apple.com/documentation/authenticationservices/public-private-key-authentication">Apple「Public-Private Key Authentication」</a>、<a href="https://developer.apple.com/videos/play/wwdc2022/10092/">Apple WWDC22「Meet passkeys」</a>、<a href="https://pages.nist.gov/800-63-4/sp800-63b/syncable/">NIST SP 800-63B-4 付録B</a></p>
+      </section>
+
+      <section id="sync-security" aria-labelledby="sync-security-title">
+        <h3 id="sync-security-title">秘密鍵を端末外に複製するため、同期サービス経由で盗まれるリスクが生じる</h3>
+        <p>同期では、秘密鍵のコピーを端末の外にも保存する。攻撃者が同期データと復号に必要な情報を入手したり、不正な端末への同期を認めさせたりすると、秘密鍵を使えるようになる。ログイン先のWebサービスは同じ公開鍵で署名を検証するため、秘密鍵を不正取得した攻撃者と正規の利用者を、署名だけでは区別できない。</p>
+        <p>そのため、端末の保護に加え、同期データの暗号化、復号に必要な情報の保護、同期アカウントへのサインインや復旧時の本人確認が必要になる。暗号化した同期データが流出した場合でも、復号できなければ、そのデータから秘密鍵を利用することはできない。</p>
+        <p>NIST SP 800-63B-4は、認証の保証水準をAuthentication Assurance Level、略称AALとして、AAL1からAAL3までの3段階に区分する。同期可能な認証器は、定められた要件を満たせばAAL2で利用できる。一方、AAL3では秘密鍵をハードウェアで保護し、認証器の外へ取り出せないことを要求するため、同期可能な認証器は利用できない。</p>
+        <details>
+          <summary>同期できないことと、秘密鍵を取り出せないことは同じか</summary>
+          <p>同期機能がないだけでは、秘密鍵を取り出せないことの証明にはならない。NISTでは、秘密鍵の生成・保管・署名をハードウェアで保護された環境で行い、ソフトウェアから鍵を取り出せないことを求めている。AAL3への適合には、認証器や認証手順についてほかの要件も満たす必要がある。</p>
+        </details>
+        <details>
+          <summary>サーバーがバックアップの可否と状態を確認する方法</summary>
+          <p>認証器データのBEフラグは、クレデンシャルをバックアップできるかを示す。BSフラグは、現在バックアップされているかを示す。秘密鍵を取り出せないことを確認するには、これらのフラグに加え、認証器の仕様と、その仕様を確認するための証拠が必要になる。</p>
+        </details>
+        <p class="source">出典　<a href="https://pages.nist.gov/800-63-4/sp800-63b/aal/">NIST SP 800-63B-4 §2.2・§2.3 AAL2・AAL3</a>、<a href="https://pages.nist.gov/800-63-4/sp800-63b/authenticators/#exportability">§3.2.13 鍵のエクスポート可否</a>、<a href="https://pages.nist.gov/800-63-4/sp800-63b/syncable/">付録B 同期可能な認証器</a>、<a href="https://www.w3.org/TR/webauthn-3/#sctn-credential-backup">W3C WebAuthnのバックアップ状態</a></p>
+      </section>
+
+      <section id="migration" aria-labelledby="migration-title">
+        <h3 id="migration-title">パスキーを管理するサービスを替えるには、移行か再登録が必要になる</h3>
+        <p class="lead">パスワードマネージャーなど、パスキーを管理・同期するサービスを替える場合、既存のパスキーを移せるかは、移行元と移行先の製品の対応状況による。移せない場合は、移行先で新しいパスキーを作り、Webサービスに登録する。</p>
+        <div class="compare-wrap">
+          <table aria-label="パスキーを管理するサービスを変更する二つの方法">
+            <thead><tr><th scope="col">方法</th><th scope="col">移行先で使う鍵</th><th scope="col">Webサービスで必要な操作</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">エクスポート・インポート</th><td>既存の秘密鍵とクレデンシャルIDなどを移す</td><td>同じパスキーを使うため、公開鍵の再登録は不要</td></tr>
+              <tr><th scope="row">新しいパスキーの登録</th><td>移行先で新しい鍵ペアを作る</td><td>新しい公開鍵をアカウントにひも付ける</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>新しいパスキーを登録する場合は、既存のパスキーなどでログインしてから追加する。新しいパスキーでログインできることを確認した後に、古いパスキーの登録を解除する。</p>
+        <p>異なる製品間でパスキーなどを受け渡すため、FIDO Allianceはデータ形式と転送手順の仕様を公開している。データ形式を定める仕様がCredential Exchange Format、略称CXFであり、安全に受け渡す手順を定める仕様がCredential Exchange Protocol、略称CXPである。仕様の公開と、個々の製品間で移行できることは区別し、利用する製品の対応状況を確認する必要がある。</p>
+        <p class="source">出典　<a href="https://fidoalliance.org/download-credential-exchange-specifications/">FIDO AllianceのCredential Exchange仕様一覧</a>、<a href="https://pages.nist.gov/800-63-4/sp800-63b/events/">NIST SP 800-63B-4 §4 認証器の追加・無効化</a></p>
+      </section>
+    </section>
+
+    <section class="chapter" id="architecture" aria-labelledby="architecture-title">
+      <h2 id="architecture-title"><span class="chapter-number">4.</span>パスキーを導入するサービスでは、ログインに加えて鍵の追加とアカウント復旧の条件を決める</h2>
+      <section id="oidc" aria-labelledby="oidc-title">
+        <h3 id="oidc-title">認証基盤がパスキーを検証し、Webサービスが認証結果を受け取る</h3>
+        <p>利用者の認証を別のサービスに委ねる構成では、認証を担うサービスがパスキーを検証する。この認証基盤をIdentity Provider、略称IdPと呼ぶ。ここでは、IdPとWebサービスの連携にOpenID Connect、略称OIDCを使う構成を例にする。</p>
+        <p>第2章の公開鍵の登録とアサーションの検証は、IdPが行う。Webサービスは、IdPが発行したIDトークンを検証して利用者を識別し、セッションを作る。パスキーのRP IDと許可するオリジンも、IdPのログインページに合わせて設定する。</p>
+        <p class="lead">次の図では、パスキーによる認証をIdPが担い、認証後のセッション作成をWebサービスが担う。認証結果を受け渡すまでの通信は、OIDCの認可コードフローで示している。</p>
+        <figure class="diagram">
+          <div class="diagram-scroll" tabindex="0" aria-label="処理の流れ"><div class="lanes four" style="--bottom:9">
+            <div class="actor" data-role="authenticator" style="--col:1"><span class="actor-icon icon-device" aria-hidden="true"></span><span class="actor-name">認証器</span></div>
+            <div class="actor" data-role="user" style="--col:2"><span class="actor-icon icon-person" aria-hidden="true"></span><span class="actor-name">利用者・ブラウザ</span></div>
+            <div class="actor" data-role="server" style="--col:3"><span class="actor-icon icon-server" aria-hidden="true"></span><span class="actor-name">IdP</span></div>
+            <div class="actor" data-role="server" style="--col:4"><span class="actor-icon icon-server" aria-hidden="true"></span><span class="actor-name">Webサービス</span></div>
+            <span class="guide" style="--col:1" aria-hidden="true"></span>
+            <span class="guide" style="--col:2" aria-hidden="true"></span>
+            <span class="guide" style="--col:3" aria-hidden="true"></span>
+            <span class="guide" style="--col:4" aria-hidden="true"></span>
+            <div class="signal wide back" style="--start:2;--span:3;--row:2"><span class="message"><span class="step-number" aria-hidden="true">1</span>IdPへのリダイレクトを返す</span></div>
+            <div class="signal" style="--start:2;--span:2;--row:3"><span class="message"><span class="step-number" aria-hidden="true">2</span>IdPに認証リクエストを送る</span></div>
+            <div class="event is-verify" style="--start:1;--span:3;--row:4"><span class="step-number" aria-hidden="true">3</span>認証器が署名し、IdPがアサーションを検証する</div>
+            <div class="signal back" style="--start:2;--span:2;--row:5"><span class="message"><span class="step-number" aria-hidden="true">4</span>認可コード付きのリダイレクトを返す</span></div>
+            <div class="signal wide" style="--start:2;--span:3;--row:6"><span class="message"><span class="step-number" aria-hidden="true">5</span>認可コードをWebサービスに送る</span></div>
+            <div class="event" style="--start:3;--span:2;--row:7"><span class="step-number" aria-hidden="true">6</span>Webサービスが認可コードと引き換えにIdPからIDトークンを取得する</div>
+            <div class="event is-verify" style="--start:4;--row:8"><span class="step-number" aria-hidden="true">7</span>IDトークンを検証してセッションを作る</div>
+          </div>
+          </div><figcaption>OIDCの認可コードフロー。WebサービスのサーバーがIdPのトークンエンドポイントに認可コードを送る。</figcaption>
+        </figure>
+        <div class="reading-list">
+          <div><h4>IdPが担う処理</h4><p>公開鍵をアカウントにひも付け、アサーションを検証する。パスキーの追加・無効化と、アカウント復旧の手続きも提供する。</p></div>
+          <div><h4>Webサービスが担う処理</h4><p>IDトークンを検証し、セッションを作る。利用者の権限と、操作に必要な認証の条件を確認して、各操作を許可するか判定する。</p></div>
+        </div>
+        <p class="source">出典　<a href="https://openid.net/specs/openid-connect-core-1_0.html#CodeFlowAuth">OpenID Connect Core §3.1</a>、<a href="https://www.w3.org/TR/webauthn-3/#sctn-getAssertion">W3C WebAuthn §7.2</a></p>
+      </section>
+
+      <section id="policy" aria-labelledby="policy-title">
+        <h3 id="policy-title">新しいパスキーの追加を、何を確認して許可するか決める</h3>
+        <p>アカウントに公開鍵をひも付けると、対応する秘密鍵を持つ人がそのアカウントにログインできるようになる。攻撃者のパスキーを追加されると、以後は攻撃者自身の鍵でログインされるため、鍵の追加を許可する前の本人確認が必要になる。</p>
+        <div class="reading-list">
+          <article><h4>既存アカウントに初めて追加する場合</h4><p>パスキーでの再認証はまだできないため、既存の認証手段などで本人を確認する。その手段がフィッシングで突破された場合に、攻撃者の鍵を追加される可能性も含めて、追加を許可する条件を決める。</p></article>
+          <article><h4>パスキーを追加する場合</h4><p>ログイン済みのセッションだけで追加を許可するか、既存のパスキーによる再認証を求めるかを決める。例えば、既存のパスキーで本人を確認してから、新しい公開鍵をひも付ける構成にする。</p></article>
+        </div>
+        <p class="takeaway">追加できるパスキーの種類も、IdP側で決める。同期型を許可するか、デバイス固定型を要求するかを、第3章で説明した紛失時の手順と秘密鍵の保護条件に照らして選ぶ。デバイス固定型を要求する場合は、認証器の仕様をどう確認するか、予備のパスキーを用意するかも決める。</p>
+        <p class="source">出典　<a href="https://pages.nist.gov/800-63-4/sp800-63b/events/">NIST SP 800-63B-4 §4.1 認証器のひも付け</a></p>
+      </section>
+
+      <section id="account-recovery" aria-labelledby="account-recovery-title">
+        <h3 id="account-recovery-title">すべてのパスキーを失った場合の、本人確認と再登録の手順を決める</h3>
+        <p>利用できるパスキーがなくなった場合は、別の方法で本人を確認してから新しいパスキーを登録する。復旧の設計では、本人確認に使う情報と、その結果に基づいて登録を許可する条件を定める。</p>
+        <p class="lead">次の図は、IdPでアカウントを復旧する手順の例である。本人確認が完了した場合に新しい公開鍵の登録を許可し、その後、紛失した認証器のパスキーを使えなくする。</p>
+        <figure class="diagram" aria-label="IdPによる本人確認からパスキーの再登録と無効化まで">
+          <ol class="recovery-flow">
+            <li><span class="recovery-number" aria-hidden="true">1</span><div><h4>別の方法で本人を確認する</h4><p>IdPは、事前に用意した復旧用コードやサポート窓口の確認手続きなど、定めた方法で本人を確認する。</p></div></li>
+            <li><span class="recovery-number" aria-hidden="true">2</span><div><h4>新しいパスキーの登録を許可する</h4><p>IdPは、本人確認を完了したアカウントに対して、登録できる操作と有効期間を限定して許可する。</p></div></li>
+            <li><span class="recovery-number" aria-hidden="true">3</span><div><h4>新しい公開鍵をアカウントにひも付ける</h4><p>新しい認証器が鍵ペアを作り、IdPが公開鍵を保存する。利用者は新しいパスキーでログインできることを確認する。</p></div></li>
+            <li><span class="recovery-number" aria-hidden="true">4</span><div><h4>紛失したパスキーの登録を無効化する</h4><p>IdPは、紛失した認証器のパスキーを使ったログインを拒否する。新しいパスキーの登録と復旧の完了を利用者に通知する。</p></div></li>
+          </ol>
+          <figcaption>紛失した認証器の不正使用が疑われる場合は、再登録を待たずに該当するパスキーを無効化する。</figcaption>
+        </figure>
+        <p class="takeaway">別の端末へのパスキーの同期と、IdPでのアカウント復旧は手続きが異なる。同期先の端末には同じ秘密鍵があるため、IdPへの公開鍵の再登録は不要である。同期サービスもほかの認証手段も利用できない場合に、IdP側の復旧手続きを使う。</p>
+        <p>同期パスキーでは、一つのクレデンシャルを複数の端末で共有している。IdPでその登録を無効化すると、同じパスキーを使うほかの端末からのログインもできなくなる。紛失端末を同期先から除外する手続きと、IdPでパスキーを無効化する手続きも区別する必要がある。</p>
+        <p class="source">出典　<a href="https://pages.nist.gov/800-63-4/sp800-63b/events/">NIST SP 800-63B-4 §4.2・§4.5・§4.6 アカウント復旧・認証器の無効化・通知</a>、<a href="https://pages.nist.gov/800-63-4/sp800-63b/syncable/">付録B</a></p>
+      </section>
+
+      <section id="operation-policy" aria-labelledby="operation-policy-title">
+        <h3 id="operation-policy-title">パスキーを必須にする操作では、実際に使われた認証方式を確認する</h3>
+        <p>管理設定の変更にパスキーによる認証を必須にする場合、Webサービスは、その操作を行う利用者がパスキーで認証されたことを確認する必要がある。アカウントにパスキーが登録されていても、今回のログインで使われたとは限らない。</p>
+        <p>パスワードと手入力の確認コードでログインした利用者にも管理設定の変更を許可すると、第1章のリアルタイムフィッシングでログインした攻撃者にも変更を許可してしまう。Webサービスは、現在のセッションが必要な認証条件を満たさない場合、IdPにパスキーによる再認証を要求し、その結果を確認してから操作を許可する。</p>
+        <p>IdPとWebサービスの間では、パスキーを使ったことをどの情報で伝えるか、どの値を受け入れるかを決める。OIDCのIDトークンには、認証方法を示す <code>amr</code>、認証の条件を分類する <code>acr</code>、認証時刻を示す <code>auth_time</code> を含められる。ただし、これらが常に発行されるとは限らず、特定の値だけでパスキーの使用を判断できるとも限らない。IdPの仕様と設定を確認し、Webサービス側でも合意した条件を検証する。</p>
+        <p class="takeaway">設計レビューでは、通常のログインに加え、初回のパスキー追加、すべてのパスキーを失った後の復旧、管理設定の変更について、誰が何を確認して許可するかを一連の手順として確認する。</p>
+        <p class="source">出典　<a href="https://openid.net/specs/openid-connect-core-1_0.html#IDToken">OpenID Connect Core §2 IDトークンのクレーム</a>、<a href="https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest">§3.1.2.1 再認証のリクエスト</a></p>
+      </section>
+    </section>
+
+    <section class="chapter" id="conclusion" aria-labelledby="conclusion-title">
+      <h2 id="conclusion-title">まとめ</h2>
+      <p>パスワードと確認コードを偽サイトに入力すると、攻撃者はコードが有効なうちに正規サイトに転送できる。パスキーでは、ブラウザがRP IDを検証し、サーバーがオリジン・RP IDのハッシュ・署名を検証するため、偽サイトで作ったアサーションを正規サイトに転用できない。</p>
+      <p>Webサービスでパスキーを必須にするなら、通常のログインに加え、<strong>初回登録、認証器の紛失からの復旧、パスワードと手入力の確認コードを残す移行期間</strong>について、誰がどの条件でログインし、どの操作を許可されるかを決める。</p>
+      <div class="references" id="references">
+        <h3>参照資料</h3>
+        <ul>
+          <li><a href="https://www.w3.org/TR/webauthn-3/">W3C WebAuthn Level 3</a></li>
+          <li><a href="https://pages.nist.gov/800-63-4/sp800-63b.html">NIST SP 800-63B-4</a></li>
+          <li><a href="https://fidoalliance.org/download-credential-exchange-specifications/">FIDO Credential Exchange</a></li>
+          <li><a href="https://openid.net/specs/openid-connect-core-1_0.html">OpenID Connect Core</a></li>
+        </ul>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+"use strict";
+
+document.documentElement.classList.add("js");
+for (const switcher of document.querySelectorAll("[data-switcher]")) {
+  const controls = switcher.querySelector(".segmented");
+  const buttons = [...controls.querySelectorAll("button")];
+
+  function selectButton(selected) {
+    for (const button of buttons) {
+      const active = button === selected;
+      button.setAttribute("aria-pressed", String(active));
+      document.getElementById(button.getAttribute("aria-controls")).hidden = !active;
+    }
+  }
+
+  controls.hidden = false;
+  selectButton(buttons.find(button => button.getAttribute("aria-pressed") === "true"));
+  for (const button of buttons) {
+    button.addEventListener("click", () => selectButton(button));
+  }
+}
+
+const links = [...document.querySelectorAll(".toc a")];
+const destinations = links.map(link => document.getElementById(link.hash.slice(1)));
+let scheduled = false;
+
+function updateContents() {
+  scheduled = false;
+  const guide = Math.min(window.innerHeight * .3, 155);
+  const active = destinations.findLastIndex(section => section.getBoundingClientRect().top <= guide);
+  links.forEach((link, index) => {
+    if (index === active) link.setAttribute("aria-current", "location");
+    else link.removeAttribute("aria-current");
+  });
+}
+
+function scheduleContentsUpdate() {
+  if (scheduled) return;
+  scheduled = true;
+  requestAnimationFrame(updateContents);
+}
+
+window.addEventListener("scroll", scheduleContentsUpdate, { passive: true });
+window.addEventListener("resize", scheduleContentsUpdate);
+window.addEventListener("hashchange", scheduleContentsUpdate);
+window.addEventListener("load", scheduleContentsUpdate);
+document.querySelector(".document-body").addEventListener("click", scheduleContentsUpdate);
+scheduleContentsUpdate();
+
+// Read each sequence at once or advance through its existing steps.
+for (const [diagramIndex, diagram] of [...document.querySelectorAll(".diagram-scroll")].entries()) {
+  const lanes = diagram.querySelector(".lanes");
+  const steps = [...lanes.querySelectorAll(":scope > .signal, :scope > .event")];
+  if (!steps.length) continue;
+
+  const controls = document.createElement("div");
+  controls.className = "diagram-controls";
+  controls.setAttribute("role", "group");
+  controls.setAttribute("aria-label", "図の表示操作");
+
+  const status = document.createElement("span");
+  status.className = "diagram-status";
+  status.setAttribute("aria-live", "polite");
+  status.hidden = true;
+
+  function button(label) {
+    const element = document.createElement("button");
+    element.type = "button";
+    element.className = "diagram-control";
+    element.textContent = label;
+    return element;
+  }
+
+  const toggle = button("順に見る");
+  toggle.setAttribute("aria-pressed", "false");
+  lanes.id = "sequence-" + (diagramIndex + 1);
+  toggle.setAttribute("aria-controls", lanes.id);
+  const previous = button("前へ");
+  const next = button("次へ");
+  previous.hidden = true;
+  next.hidden = true;
+  controls.append(status, previous, next, toggle);
+  diagram.prepend(controls);
+
+  let current = -1;
+  function render() {
+    const sequential = current >= 0;
+    lanes.classList.toggle("stepping", sequential);
+    toggle.setAttribute("aria-pressed", String(sequential));
+    toggle.textContent = sequential ? "全体を表示" : "順に見る";
+    previous.hidden = !sequential;
+    next.hidden = !sequential;
+    status.hidden = !sequential;
+    previous.disabled = current <= 0;
+    next.disabled = current === steps.length - 1;
+    status.textContent = sequential ? "ステップ " + (current + 1) + " / " + steps.length : "";
+    steps.forEach((step, index) => {
+      const pending = sequential && index > current;
+      step.classList.toggle("is-pending", pending);
+      step.classList.toggle("is-current", sequential && index === current);
+      if (pending) step.setAttribute("aria-hidden", "true");
+      else step.removeAttribute("aria-hidden");
+    });
+  }
+  toggle.addEventListener("click", () => {
+    current = current < 0 ? 0 : -1;
+    render();
+  });
+  previous.addEventListener("click", () => {
+    current = Math.max(0, current - 1);
+    render();
+  });
+  next.addEventListener("click", () => {
+    current = Math.min(steps.length - 1, current + 1);
+    render();
+  });
+  render();
+}
+
+</script>
+</body>
+</html>
