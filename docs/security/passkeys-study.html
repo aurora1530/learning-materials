@@ -879,6 +879,48 @@ details p { margin-top: .32rem; }
         </div>
         <p class="source">出典　<a href="https://www.w3.org/TR/webauthn-3/#sctn-getAssertion">W3C WebAuthn §7.2 アサーションの検証</a>、<a href="https://www.w3.org/TR/webauthn-3/">§5.1.4.1 ブラウザの処理、§13.4.9 オリジンの検証</a>、<a href="https://pages.nist.gov/800-63-4/sp800-63b/authenticators/#phishing-resistance">NIST SP 800-63B-4 §3.2.5</a></p>
       </section>
+      <section id="hybrid-transport" aria-labelledby="hybrid-transport-title">
+        <h3 id="hybrid-transport-title">PCに表示したQRコードをスマホで読み取り、スマホのパスキーでログインする</h3>
+        <p>PCで開いたWebサイトにログインするとき、近くにあるスマホを認証器として使える。PCに表示されたQRコードをスマホのカメラで読み取り、スマホで顔認証やPINなどを使って承認すると、スマホが手元のパスキーで署名する。FIDOでは、こうした接続方法をハイブリッドトランスポートと呼ぶ。</p>
+        <p class="lead">次の図は、CTAP 2.2で規定されたトンネルサービスを使う場合である。PCとスマホはBluetooth Low Energy（BLE）で近接を確認し、署名の依頼と結果はインターネット上のトンネルサービス経由でやり取りする。ログイン先のWebサイトとの通信は、PCがHTTPSで行う。</p>
+        <figure class="diagram">
+          <div class="diagram-scroll" tabindex="0" aria-label="PC、スマホ、トンネルサービス、ログイン先の通信順序">
+            <div class="lanes four" style="--bottom:12">
+              <div class="actor" data-role="server" style="--col:1"><span class="actor-icon icon-server" aria-hidden="true"></span><span class="actor-name">ログイン先</span><span class="actor-note">署名を検証</span></div>
+              <div class="actor" data-role="browser" style="--col:2"><span class="actor-icon icon-browser" aria-hidden="true"></span><span class="actor-name">PCのブラウザ・OS</span><span class="actor-note">WebAuthnクライアント</span></div>
+              <div class="actor" data-role="authenticator" style="--col:3"><span class="actor-icon icon-device" aria-hidden="true"></span><span class="actor-name">スマホ</span><span class="actor-note">秘密鍵で署名</span></div>
+              <div class="actor" data-role="server" style="--col:4"><span class="actor-icon icon-server" aria-hidden="true"></span><span class="actor-name">トンネルサービス</span><span class="actor-note">暗号化データを中継</span></div>
+              <span class="guide" style="--col:1" aria-hidden="true"></span>
+              <span class="guide" style="--col:2" aria-hidden="true"></span>
+              <span class="guide" style="--col:3" aria-hidden="true"></span>
+              <span class="guide" style="--col:4" aria-hidden="true"></span>
+              <div class="signal" style="--start:1;--span:2;--row:2"><span class="message"><span class="step-number" aria-hidden="true">1</span>HTTPSでチャレンジを返す</span></div>
+              <div class="signal" style="--start:2;--span:2;--row:3"><span class="message"><span class="step-number" aria-hidden="true">2</span>スマホのカメラでQRコードを読む</span></div>
+              <div class="signal" style="--start:3;--span:2;--row:4"><span class="message"><span class="step-number" aria-hidden="true">3</span>スマホ側からトンネルを準備する</span></div>
+              <div class="signal back" style="--start:2;--span:2;--row:5"><span class="message"><span class="step-number" aria-hidden="true">4</span>BLE広告を送る。PCが近くで受信する</span></div>
+              <div class="signal wide" style="--start:2;--span:3;--row:6"><span class="message"><span class="step-number" aria-hidden="true">5</span>PC側からWSSで同じトンネルに接続する</span></div>
+              <div class="event" style="--start:2;--span:2;--row:7"><span class="step-number" aria-hidden="true">6</span>PCとスマホがNoiseで暗号化通信を確立する</div>
+              <div class="signal" style="--start:2;--span:2;--row:8"><span class="message"><span class="step-number" aria-hidden="true">7</span>トンネル経由で署名を依頼する（CTAP2）</span></div>
+              <div class="signal back" style="--start:2;--span:2;--row:9"><span class="message"><span class="step-number" aria-hidden="true">8</span>スマホで承認し、トンネル経由で署名付きデータを返す（CTAP2）</span></div>
+              <div class="signal back" style="--start:1;--span:2;--row:10"><span class="message"><span class="step-number" aria-hidden="true">9</span>HTTPSでアサーションを送る</span></div>
+              <div class="event is-verify" style="--start:1;--span:1;--row:11"><span class="step-number" aria-hidden="true">10</span>公開鍵で署名を検証する</div>
+            </div>
+          </div>
+          <figcaption>手順6〜8の相手はPCとスマホであり、両端末のメッセージは手順3・5でつないだトンネルサービスが中継する。</figcaption>
+        </figure>
+        <div class="reading-list">
+          <div><h4>QRコードで接続に必要な情報を渡す</h4><p>スマホは、QRコードからPCの接続用公開鍵と、その接続のための共有シークレットを読み取る。</p></div>
+          <div><h4>Bluetoothでスマホが近くにあることを確かめる</h4><p>スマホは暗号化したBLE広告を周囲に送る。PCはその広告を受信し、共有シークレットを使って復号する。広告から得た情報は、中継先を特定し、PCとスマホの間で暗号化通信を確立するために使う。</p></div>
+          <div><h4>トンネルサービスが暗号化されたメッセージを中継する</h4><p>PCはBLE広告から分かったトンネルサービスへ、TLSで保護したWebSocket（WSS）で接続する。PC側のサブプロトコルは <code>fido.cable</code> である。スマホ側とトンネルサービスの接続方法は、CTAP 2.2ではスマホ側の実装に委ねられている。トンネルサービスは両端末の通信を中継する。</p></div>
+        </div>
+        <p>PCとスマホは、トンネル上でNoiseという鍵交換の仕組みを使い、端末間でメッセージを暗号化する。暗号化する内容は、認証器への指示と結果をやり取りするClient to Authenticator Protocol（CTAP）のバージョン2系（CTAP2）のメッセージである。トンネルサービスはメッセージの内容を復号できず、ログイン先のWebサイトはPCから受け取ったアサーションを登録済みの公開鍵で検証する。</p>
+        <details>
+          <summary>CTAP 2.3ではBLEでデータを直接転送する経路もある</summary>
+          <p>CTAP 2.3は、両端末が対応する場合に、BLEのL2CAPを使って端末間でメッセージを転送する方式も定義している。その経路ではトンネルサービスを経由せず、近接の確認には引き続きBLE広告を使う。</p>
+        </details>
+        <p class="source">出典　<a href="https://fidoalliance.org/specs/fido-v2.2-ps-20250714/fido-client-to-authenticator-protocol-v2.2-ps-20250714.html#hybrid">FIDO CTAP 2.2 §11.5 Hybrid transports</a>、<a href="https://fidoalliance.org/specs/fido-v2.3-ps-20260226/fido-client-to-authenticator-protocol-v2.3-ps-20260226.html#hybrid">FIDO CTAP 2.3 §11.5 Hybrid transports</a>、<a href="https://developer.apple.com/videos/play/wwdc2022/10092/">Apple WWDC22「Meet passkeys」</a></p>
+      </section>
+
     </section>
 
     <section class="chapter" id="key-management" aria-labelledby="key-management-title">
