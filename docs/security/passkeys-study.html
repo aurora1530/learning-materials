@@ -558,6 +558,24 @@ details p { margin-top: .32rem; }
   .key-sync-svg { min-width: 0; }
   .key-sync-scroll, .recovery-flow li { break-inside: avoid; }
 }
+.fido-stack { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .72fr) minmax(0, 1.45fr) minmax(0, .72fr) minmax(0, 1fr); align-items: center; gap: .45rem; }
+.fido-stack-node, .fido-stack-pc { min-width: 0; border: 1px solid #ded8e4; border-radius: .55rem; padding: .75rem .55rem; text-align: center; }
+.fido-stack-node { background: var(--paper); }
+.fido-stack-node .actor-icon { margin: 0 auto .5rem; }
+.fido-stack-node p, .fido-stack-edge, .fido-stack-api, .fido-stack-family { font-size: .84rem; line-height: 1.55; }
+.fido-stack-pc { background: #f8f4fb; }
+.fido-stack-pc > h4 { margin-bottom: .45rem; }
+.fido-stack-edge { text-align: center; }
+.fido-stack-edge > * { display: block; }
+.fido-stack-arrow { line-height: 1; margin-bottom: .28rem; color: var(--deep-purple); font-size: 1.3rem; }
+.fido-stack-arrow::before { content: "↔"; }
+.fido-stack-api { padding-block: .45rem; color: var(--deep-purple); overflow-wrap: anywhere; }
+.fido-stack-family { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .4rem 1.15rem; margin-top: .75rem; padding: .5rem; border-top: 1px solid #ded8e4; text-align: center; }
+.fido-stack-family > strong { color: var(--deep-purple); }
+@media (max-width: 680px) {
+  .fido-stack { grid-template-columns: minmax(0, 1fr); }
+  .fido-stack-arrow::before { content: "↕"; }
+}
 </style>
 </head>
 <body>
@@ -878,6 +896,79 @@ details p { margin-top: .32rem; }
           <p class="takeaway"><strong>オリジンやRP IDのハッシュを書き換えると、署名の検証に失敗する。</strong> どちらの値も認証器が署名したデータに含まれるためである。書き換えたデータに偽サイト用の秘密鍵で署名し直しても、正規サイトに登録した公開鍵では検証できない。</p>
         </div>
         <p class="source">出典　<a href="https://www.w3.org/TR/webauthn-3/#sctn-getAssertion">W3C WebAuthn §7.2 アサーションの検証</a>、<a href="https://www.w3.org/TR/webauthn-3/">§5.1.4.1 ブラウザの処理、§13.4.9 オリジンの検証</a>、<a href="https://pages.nist.gov/800-63-4/sp800-63b/authenticators/#phishing-resistance">NIST SP 800-63B-4 §3.2.5</a></p>
+      </section>
+      <section id="hybrid-transport" aria-labelledby="hybrid-transport-title">
+        <h3 id="hybrid-transport-title">PCに表示したQRコードをスマホで読み取り、スマホのパスキーでログインする</h3>
+        <p>PCで開いたWebサイトにログインするとき、近くにあるスマホを認証器として使える。PCに表示されたQRコードをスマホのカメラで読み取り、スマホで顔認証やPINなどを使って承認すると、スマホが手元のパスキーで署名する。FIDOでは、こうした接続方法をハイブリッドトランスポートと呼ぶ。</p>
+        <p>PCはスマホに署名を依頼し、スマホから結果を受け取る。このように、ブラウザやOSと認証器の間で指示や結果をやり取りするための仕様を <dfn>Client to Authenticator Protocol</dfn>（CTAP）と呼ぶ。パスキーではバージョン2系（CTAP2）を使う。ログイン先のWebサイトは、PCとHTTPSでチャレンジやアサーションをやり取りする。</p>
+        <p>図はCTAP 2.2に基づく例である。スマホが周囲に送るBluetooth Low Energy（BLE）の短い通知を、BLE広告と呼ぶ。PCはこの広告を受信して、スマホが近くにいることを確かめる。署名の依頼と結果は、インターネット上のトンネルサービスが中継する。PCは、接続を開いたまま双方向でデータを送れるWebSocketをTLSで保護して接続する。この接続をWSSと呼ぶ。</p>
+        <p>PCとスマホは、メッセージのやり取りを始める前に、通信相手を確認し、暗号化に使う鍵を作る。このための一連の通信をハンドシェイクと呼ぶ。<dfn>Noise Protocol Framework</dfn>（以下、Noise）は、このようなハンドシェイクを定義するための枠組みである。この例では、PCの接続用公開鍵と、QRコードの秘密値およびBLE広告の内容から双方が計算した共有鍵を使って、ハンドシェイクを行う。</p>
+        <figure class="diagram">
+          <div class="diagram-scroll" tabindex="0" aria-label="PC、スマホ、トンネルサービス、ログイン先の通信順序">
+            <div class="lanes four" style="--bottom:12">
+              <div class="actor" data-role="server" style="--col:1"><span class="actor-icon icon-server" aria-hidden="true"></span><span class="actor-name">トンネルサービス</span><span class="actor-note">暗号化データを中継</span></div>
+              <div class="actor" data-role="authenticator" style="--col:2"><span class="actor-icon icon-device" aria-hidden="true"></span><span class="actor-name">スマホ</span><span class="actor-note">秘密鍵で署名</span></div>
+              <div class="actor" data-role="browser" style="--col:3"><span class="actor-icon icon-browser" aria-hidden="true"></span><span class="actor-name">PCのブラウザ・OS</span><span class="actor-note">WebAuthnクライアント</span></div>
+              <div class="actor" data-role="server" style="--col:4"><span class="actor-icon icon-server" aria-hidden="true"></span><span class="actor-name">ログイン先</span><span class="actor-note">署名を検証</span></div>
+              <span class="guide" style="--col:1" aria-hidden="true"></span>
+              <span class="guide" style="--col:2" aria-hidden="true"></span>
+              <span class="guide" style="--col:3" aria-hidden="true"></span>
+              <span class="guide" style="--col:4" aria-hidden="true"></span>
+              <div class="signal back" style="--start:3;--span:2;--row:2"><span class="message"><span class="step-number" aria-hidden="true">1</span>HTTPSでチャレンジを返す</span></div>
+              <div class="signal back" style="--start:2;--span:2;--row:3"><span class="message"><span class="step-number" aria-hidden="true">2</span>スマホのカメラでQRコードを読む</span></div>
+              <div class="signal back" style="--start:1;--span:2;--row:4"><span class="message"><span class="step-number" aria-hidden="true">3</span>スマホ側からトンネルを準備する</span></div>
+              <div class="signal" style="--start:2;--span:2;--row:5"><span class="message"><span class="step-number" aria-hidden="true">4</span>BLE広告を送る。PCが近くで受信する</span></div>
+              <div class="signal wide back" style="--start:1;--span:3;--row:6"><span class="message"><span class="step-number" aria-hidden="true">5</span>PC側からWSSで同じトンネルに接続する</span></div>
+              <div class="event" style="--start:2;--span:2;--row:7"><span class="step-number" aria-hidden="true">6</span>PCとスマホがNoiseで暗号化通信を確立する</div>
+              <div class="signal back" style="--start:2;--span:2;--row:8"><span class="message"><span class="step-number" aria-hidden="true">7</span>トンネル経由で署名を依頼する（CTAP2）</span></div>
+              <div class="signal" style="--start:2;--span:2;--row:9"><span class="message"><span class="step-number" aria-hidden="true">8</span>スマホで承認し、トンネル経由で署名付きデータを返す（CTAP2）</span></div>
+              <div class="signal" style="--start:3;--span:2;--row:10"><span class="message"><span class="step-number" aria-hidden="true">9</span>HTTPSでアサーションを送る</span></div>
+              <div class="event is-verify" style="--start:4;--span:1;--row:11"><span class="step-number" aria-hidden="true">10</span>公開鍵で署名を検証する</div>
+            </div>
+          </div>
+          <figcaption>手順6〜8の相手はPCとスマホであり、両端末のメッセージは手順3・5でつないだトンネルサービスが中継する。</figcaption>
+        </figure>
+        <div class="reading-list">
+          <div><h4>QRコードで接続に必要な情報を渡す</h4><p>スマホは、QRコードからPCの接続用公開鍵と、その接続のための共有シークレットを読み取る。</p></div>
+          <div><h4>Bluetoothでスマホが近くにあることを確かめる</h4><p>スマホは暗号化したBLE広告を周囲に送る。PCはその広告を受信し、共有シークレットを使って復号する。広告から得た情報は、中継先を特定し、PCとスマホの間で暗号化通信を確立するために使う。</p></div>
+          <div><h4>トンネルサービスが暗号化されたメッセージを中継する</h4><p>PCはBLE広告から分かったトンネルサービスへWSSで接続する。WebSocketの接続時には、その接続上で使う通信規約を指定できる。この通信規約をWebSocketサブプロトコルと呼ぶ。<code>fido.cable</code> はFIDOのハイブリッド通信を指定する識別子であり、PCは接続を要求するHTTPヘッダー <code>Sec-WebSocket-Protocol</code> にその値を入れる。トンネルサービスはその値を返して選択を通知する。スマホ側とトンネルサービスの接続方法は、CTAP 2.2ではスマホ側の実装に委ねられている。</p></div>
+        </div>
+        <p>ハンドシェイクを終えると、PCとスマホは、そこで得た通信鍵でメッセージを暗号化する。トンネルサービスには通信鍵が渡らないため、CTAP2のメッセージを中継できるが、内容は復号できない。PCはスマホから受け取った署名付きデータをアサーションにまとめ、ログイン先へ送る。ログイン先は登録済みの公開鍵で署名を検証する。</p>
+        <details>
+          <summary>CTAP 2.3が定義するBLEでの直接転送と、製品の対応状況</summary>
+          <p>FIDO Allianceは2026年2月26日に、CTAP 2.3をProposed Standardとして公開した。公開版は、両端末が対応する場合に、Bluetoothでデータを直接やり取りするための論理チャネル（L2CAP）を使って、メッセージを転送する方式を定義している。この経路では端末同士が直接通信し、近接の確認には引き続きBLE広告を使う。</p>
+          <p>BLEでの直接転送は仕様上の選択肢であり、CTAP 2.3対応を掲げる製品でも、この経路を使うとは限らない。本資料で実装例として参照したAppleの公開説明はトンネルサービス経由の方式を示している。個別のOS・ブラウザでBLE直接転送が利用できるかは未確認である。</p>
+        </details>
+        <p class="source">出典　<a href="https://fidoalliance.org/specs/fido-v2.2-ps-20250714/fido-client-to-authenticator-protocol-v2.2-ps-20250714.html#hybrid">FIDO CTAP 2.2 §11.5 Hybrid transports</a>、<a href="https://fidoalliance.org/specs/fido-v2.3-ps-20260226/fido-client-to-authenticator-protocol-v2.3-ps-20260226.html#hybrid">FIDO CTAP 2.3 §11.5 Hybrid transports</a>、<a href="https://fidoalliance.org/specifications/download/">FIDO Allianceの仕様一覧と公開ステータス</a>、<a href="https://www.rfc-editor.org/rfc/rfc6455#section-11.3.4">RFC 6455 §11.3.4 WebSocketサブプロトコル</a>、<a href="https://developer.apple.com/videos/play/wwdc2022/10092/">Apple WWDC22「Meet passkeys」</a></p>
+      </section>
+
+      <section id="fido2-specifications" aria-labelledby="fido2-specifications-title">
+        <h3 id="fido2-specifications-title">WebAuthnはWebサイトからの利用を、CTAPは外部認証器との通信を規定する</h3>
+        <p>ログイン先のサービスを、認証結果を信頼して利用者をログインさせる側という意味で <dfn>Relying Party</dfn>（RP）と呼ぶ。RPには、ブラウザで動くWebページと、チャレンジを発行し署名を検証するサーバーがある。Webページからの要求を受け付け、認証器の利用を仲介するのが <dfn>WebAuthnクライアント</dfn> である。Webではブラウザがこの役割を担い、認証器との通信や利用者への確認をOSに委ねる場合がある。</p>
+        <p class="lead">図は、PCでWebサイトを開き、スマホやセキュリティキーなどの外部認証器で署名する構成である。各境界で何をやり取りするかを示す。</p>
+        <figure class="diagram" aria-labelledby="fido2-stack-caption">
+          <div class="fido-stack">
+            <div class="fido-stack-node"><span class="actor-icon icon-device" aria-hidden="true"></span><h4>外部認証器</h4><p>スマホ・セキュリティキー</p><p>秘密鍵を保持して署名する</p></div>
+            <div class="fido-stack-edge"><span class="fido-stack-arrow" aria-hidden="true"></span><strong>CTAP2</strong><span>登録・署名の要求と結果</span></div>
+            <div class="fido-stack-pc"><h4>PC</h4>
+              <div class="fido-stack-node"><h4>WebAuthnクライアント</h4><p>ブラウザとOSが認証器の利用を仲介する</p></div>
+              <div class="fido-stack-api"><strong>WebAuthn API</strong><br><span>↕ <code>navigator.credentials.create()</code> / <code>get()</code></span></div>
+              <div class="fido-stack-node"><h4>RPのWebページ</h4><p>APIを呼び出し、結果をRPサーバーに送る</p></div>
+            </div>
+            <div class="fido-stack-edge"><span class="fido-stack-arrow" aria-hidden="true"></span><strong>HTTPS</strong><span>チャレンジ・アサーションなど</span></div>
+            <div class="fido-stack-node"><span class="actor-icon icon-server" aria-hidden="true"></span><h4>RPサーバー</h4><p>チャレンジを発行し、登録済みの公開鍵で署名を検証する</p></div>
+          </div>
+          <div class="fido-stack-family" aria-label="FIDO2を構成する仕様と策定団体">
+            <strong>FIDO2</strong>
+            <span><b>WebAuthn</b> ／ W3Cが策定</span>
+            <span><b>CTAP2</b> ／ FIDO Allianceが策定</span>
+          </div>
+          <figcaption id="fido2-stack-caption">外部認証器を使うときの構成。PC内ではRPのWebページとブラウザの間にAPIの境界がある。</figcaption>
+        </figure>
+        <p>WebAuthnは、Webページが呼び出すAPIに加え、クライアントが返すデータ形式や、RPサーバーが行う検証も規定する。WebページとRPサーバーの間では、各サービスが用意したHTTPSのエンドポイントを使う。</p>
+        <p>CTAP2は、外部認証器への要求と結果の形式、およびそれを運ぶ仕組みを規定する。セキュリティキーではUSBやNFC、前節のスマホではハイブリッドトランスポートを使える。同じ端末の内蔵認証器を使う場合もWebページからは同じWebAuthn APIを呼び出し、クライアントと内蔵認証器の接続方法はプラットフォームの実装による。</p>
+        <p>W3CとFIDO Allianceは仕様を策定する団体である。図の認証処理はRP・クライアント・認証器が実行する。前節のトンネルサービスは、ハイブリッドトランスポートで端末間の通信を中継するサービスである。</p>
+        <p class="source">出典　<a href="https://www.w3.org/TR/webauthn-3/#sctn-api">W3C WebAuthn Level 3 §5 API</a>、<a href="https://www.w3.org/TR/webauthn-3/#sctn-rp-operations">§7 RPの処理</a>、<a href="https://fidoalliance.org/specifications/download/">FIDO Alliance「FIDO Authentication Specifications」</a>、<a href="https://fidoalliance.org/specs/fido-v2.3-ps-20260226/fido-client-to-authenticator-protocol-v2.3-ps-20260226.html">FIDO CTAP 2.3</a></p>
       </section>
     </section>
 
