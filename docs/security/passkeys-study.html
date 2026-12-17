@@ -882,8 +882,9 @@ details p { margin-top: .32rem; }
       <section id="hybrid-transport" aria-labelledby="hybrid-transport-title">
         <h3 id="hybrid-transport-title">PCに表示したQRコードをスマホで読み取り、スマホのパスキーでログインする</h3>
         <p>PCで開いたWebサイトにログインするとき、近くにあるスマホを認証器として使える。PCに表示されたQRコードをスマホのカメラで読み取り、スマホで顔認証やPINなどを使って承認すると、スマホが手元のパスキーで署名する。FIDOでは、こうした接続方法をハイブリッドトランスポートと呼ぶ。</p>
-        <p class="lead">次の図は、CTAP 2.2で規定されたトンネルサービスを使う場合である。PCとスマホはBluetooth Low Energy（BLE）で近接を確認し、署名の依頼と結果はインターネット上のトンネルサービス経由でやり取りする。ログイン先のWebサイトとの通信は、PCがHTTPSで行う。</p>
-        <p>PCとスマホは、やり取りを暗号化するための鍵を、通信の開始時に双方で作る。<dfn>Noise Protocol Framework</dfn>（以下、Noise）は、通信相手を認証し、暗号化に使う鍵を共有するためのプロトコルを組み立てる枠組みである。この接続では、PCがQRコードに載せた公開鍵と、QRコードおよびBLE広告から双方が導出した共有鍵を使って、Noiseのハンドシェイクを行う。</p>
+        <p>PCはスマホに署名を依頼し、スマホから結果を受け取る。このように、ブラウザやOSと認証器の間で指示や結果をやり取りするための仕様を <dfn>Client to Authenticator Protocol</dfn>（CTAP）と呼ぶ。パスキーではバージョン2系（CTAP2）を使う。ログイン先のWebサイトは、PCとHTTPSでチャレンジやアサーションをやり取りする。</p>
+        <p>図はCTAP 2.2に基づく例である。スマホが周囲に送るBluetooth Low Energy（BLE）の短い通知を、BLE広告と呼ぶ。PCはこの広告を受信して、スマホが近くにいることを確かめる。署名の依頼と結果は、インターネット上のトンネルサービスが中継する。PCは、接続を開いたまま双方向でデータを送れるWebSocketをTLSで保護して接続する。この接続をWSSと呼ぶ。</p>
+        <p>PCとスマホは、メッセージのやり取りを始める前に、通信相手を確認し、暗号化に使う鍵を作る。このための一連の通信をハンドシェイクと呼ぶ。<dfn>Noise Protocol Framework</dfn>（以下、Noise）は、このようなハンドシェイクを定義するための枠組みである。この例では、PCの接続用公開鍵と、QRコードの秘密値およびBLE広告の内容から双方が計算した共有鍵を使って、ハンドシェイクを行う。</p>
         <figure class="diagram">
           <div class="diagram-scroll" tabindex="0" aria-label="PC、スマホ、トンネルサービス、ログイン先の通信順序">
             <div class="lanes four" style="--bottom:12">
@@ -912,14 +913,15 @@ details p { margin-top: .32rem; }
         <div class="reading-list">
           <div><h4>QRコードで接続に必要な情報を渡す</h4><p>スマホは、QRコードからPCの接続用公開鍵と、その接続のための共有シークレットを読み取る。</p></div>
           <div><h4>Bluetoothでスマホが近くにあることを確かめる</h4><p>スマホは暗号化したBLE広告を周囲に送る。PCはその広告を受信し、共有シークレットを使って復号する。広告から得た情報は、中継先を特定し、PCとスマホの間で暗号化通信を確立するために使う。</p></div>
-          <div><h4>トンネルサービスが暗号化されたメッセージを中継する</h4><p>PCはBLE広告から分かったトンネルサービスへ、TLSで保護したWebSocket（WSS）で接続する。PC側のサブプロトコルは <code>fido.cable</code> である。スマホ側とトンネルサービスの接続方法は、CTAP 2.2ではスマホ側の実装に委ねられている。トンネルサービスは両端末の通信を中継する。</p></div>
+          <div><h4>トンネルサービスが暗号化されたメッセージを中継する</h4><p>PCはBLE広告から分かったトンネルサービスへWSSで接続する。WebSocketの接続時には、その接続上で使う通信規約を指定できる。この通信規約をWebSocketサブプロトコルと呼ぶ。<code>fido.cable</code> はFIDOのハイブリッド通信を指定する識別子であり、PCは接続を要求するHTTPヘッダー <code>Sec-WebSocket-Protocol</code> にその値を入れる。トンネルサービスはその値を返して選択を通知する。スマホ側とトンネルサービスの接続方法は、CTAP 2.2ではスマホ側の実装に委ねられている。</p></div>
         </div>
-        <p>ハンドシェイクを終えると、PCとスマホは、そこで得た通信鍵でメッセージを暗号化する。暗号化する内容は、認証器への指示と結果をやり取りするClient to Authenticator Protocol（CTAP）のバージョン2系（CTAP2）のメッセージである。トンネルサービスはメッセージの内容を復号できず、ログイン先のWebサイトはPCから受け取ったアサーションを登録済みの公開鍵で検証する。</p>
+        <p>ハンドシェイクを終えると、PCとスマホは、そこで得た通信鍵でメッセージを暗号化する。トンネルサービスには通信鍵が渡らないため、CTAP2のメッセージを中継できるが、内容は復号できない。PCはスマホから受け取った署名付きデータをアサーションにまとめ、ログイン先へ送る。ログイン先は登録済みの公開鍵で署名を検証する。</p>
         <details>
-          <summary>CTAP 2.3ではBLEでデータを直接転送する経路もある</summary>
-          <p>CTAP 2.3は、両端末が対応する場合に、BLEのL2CAPを使って端末間でメッセージを転送する方式も定義している。その経路ではトンネルサービスを経由せず、近接の確認には引き続きBLE広告を使う。</p>
+          <summary>CTAP 2.3が定義するBLEでの直接転送と、製品の対応状況</summary>
+          <p>FIDO Allianceは2026年2月26日に、CTAP 2.3をProposed Standardとして公開した。公開版は、両端末が対応する場合に、Bluetoothでデータを直接やり取りするための論理チャネル（L2CAP）を使って、メッセージを転送する方式を定義している。この経路では端末同士が直接通信し、近接の確認には引き続きBLE広告を使う。</p>
+          <p>BLEでの直接転送は仕様上の選択肢であり、CTAP 2.3対応を掲げる製品でも、この経路を使うとは限らない。本資料で実装例として参照したAppleの公開説明はトンネルサービス経由の方式を示している。個別のOS・ブラウザでBLE直接転送が利用できるかは未確認である。</p>
         </details>
-        <p class="source">出典　<a href="https://fidoalliance.org/specs/fido-v2.2-ps-20250714/fido-client-to-authenticator-protocol-v2.2-ps-20250714.html#hybrid">FIDO CTAP 2.2 §11.5 Hybrid transports</a>、<a href="https://fidoalliance.org/specs/fido-v2.3-ps-20260226/fido-client-to-authenticator-protocol-v2.3-ps-20260226.html#hybrid">FIDO CTAP 2.3 §11.5 Hybrid transports</a>、<a href="https://developer.apple.com/videos/play/wwdc2022/10092/">Apple WWDC22「Meet passkeys」</a></p>
+        <p class="source">出典　<a href="https://fidoalliance.org/specs/fido-v2.2-ps-20250714/fido-client-to-authenticator-protocol-v2.2-ps-20250714.html#hybrid">FIDO CTAP 2.2 §11.5 Hybrid transports</a>、<a href="https://fidoalliance.org/specs/fido-v2.3-ps-20260226/fido-client-to-authenticator-protocol-v2.3-ps-20260226.html#hybrid">FIDO CTAP 2.3 §11.5 Hybrid transports</a>、<a href="https://fidoalliance.org/specifications/download/">FIDO Allianceの仕様一覧と公開ステータス</a>、<a href="https://www.rfc-editor.org/rfc/rfc6455#section-11.3.4">RFC 6455 §11.3.4 WebSocketサブプロトコル</a>、<a href="https://developer.apple.com/videos/play/wwdc2022/10092/">Apple WWDC22「Meet passkeys」</a></p>
       </section>
 
     </section>
