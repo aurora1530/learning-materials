@@ -887,24 +887,24 @@ details p { margin-top: .32rem; }
         <figure class="diagram">
           <div class="diagram-scroll" tabindex="0" aria-label="PC、スマホ、トンネルサービス、ログイン先の通信順序">
             <div class="lanes four" style="--bottom:12">
-              <div class="actor" data-role="server" style="--col:1"><span class="actor-icon icon-server" aria-hidden="true"></span><span class="actor-name">ログイン先</span><span class="actor-note">署名を検証</span></div>
-              <div class="actor" data-role="browser" style="--col:2"><span class="actor-icon icon-browser" aria-hidden="true"></span><span class="actor-name">PCのブラウザ・OS</span><span class="actor-note">WebAuthnクライアント</span></div>
-              <div class="actor" data-role="authenticator" style="--col:3"><span class="actor-icon icon-device" aria-hidden="true"></span><span class="actor-name">スマホ</span><span class="actor-note">秘密鍵で署名</span></div>
-              <div class="actor" data-role="server" style="--col:4"><span class="actor-icon icon-server" aria-hidden="true"></span><span class="actor-name">トンネルサービス</span><span class="actor-note">暗号化データを中継</span></div>
+              <div class="actor" data-role="server" style="--col:1"><span class="actor-icon icon-server" aria-hidden="true"></span><span class="actor-name">トンネルサービス</span><span class="actor-note">暗号化データを中継</span></div>
+              <div class="actor" data-role="authenticator" style="--col:2"><span class="actor-icon icon-device" aria-hidden="true"></span><span class="actor-name">スマホ</span><span class="actor-note">秘密鍵で署名</span></div>
+              <div class="actor" data-role="browser" style="--col:3"><span class="actor-icon icon-browser" aria-hidden="true"></span><span class="actor-name">PCのブラウザ・OS</span><span class="actor-note">WebAuthnクライアント</span></div>
+              <div class="actor" data-role="server" style="--col:4"><span class="actor-icon icon-server" aria-hidden="true"></span><span class="actor-name">ログイン先</span><span class="actor-note">署名を検証</span></div>
               <span class="guide" style="--col:1" aria-hidden="true"></span>
               <span class="guide" style="--col:2" aria-hidden="true"></span>
               <span class="guide" style="--col:3" aria-hidden="true"></span>
               <span class="guide" style="--col:4" aria-hidden="true"></span>
-              <div class="signal" style="--start:1;--span:2;--row:2"><span class="message"><span class="step-number" aria-hidden="true">1</span>HTTPSでチャレンジを返す</span></div>
-              <div class="signal" style="--start:2;--span:2;--row:3"><span class="message"><span class="step-number" aria-hidden="true">2</span>スマホのカメラでQRコードを読む</span></div>
-              <div class="signal" style="--start:3;--span:2;--row:4"><span class="message"><span class="step-number" aria-hidden="true">3</span>スマホ側からトンネルを準備する</span></div>
-              <div class="signal back" style="--start:2;--span:2;--row:5"><span class="message"><span class="step-number" aria-hidden="true">4</span>BLE広告を送る。PCが近くで受信する</span></div>
-              <div class="signal wide" style="--start:2;--span:3;--row:6"><span class="message"><span class="step-number" aria-hidden="true">5</span>PC側からWSSで同じトンネルに接続する</span></div>
+              <div class="signal back" style="--start:3;--span:2;--row:2"><span class="message"><span class="step-number" aria-hidden="true">1</span>HTTPSでチャレンジを返す</span></div>
+              <div class="signal back" style="--start:2;--span:2;--row:3"><span class="message"><span class="step-number" aria-hidden="true">2</span>スマホのカメラでQRコードを読む</span></div>
+              <div class="signal back" style="--start:1;--span:2;--row:4"><span class="message"><span class="step-number" aria-hidden="true">3</span>スマホ側からトンネルを準備する</span></div>
+              <div class="signal" style="--start:2;--span:2;--row:5"><span class="message"><span class="step-number" aria-hidden="true">4</span>BLE広告を送る。PCが近くで受信する</span></div>
+              <div class="signal wide back" style="--start:1;--span:3;--row:6"><span class="message"><span class="step-number" aria-hidden="true">5</span>PC側からWSSで同じトンネルに接続する</span></div>
               <div class="event" style="--start:2;--span:2;--row:7"><span class="step-number" aria-hidden="true">6</span>PCとスマホがNoiseで暗号化通信を確立する</div>
-              <div class="signal" style="--start:2;--span:2;--row:8"><span class="message"><span class="step-number" aria-hidden="true">7</span>トンネル経由で署名を依頼する（CTAP2）</span></div>
-              <div class="signal back" style="--start:2;--span:2;--row:9"><span class="message"><span class="step-number" aria-hidden="true">8</span>スマホで承認し、トンネル経由で署名付きデータを返す（CTAP2）</span></div>
-              <div class="signal back" style="--start:1;--span:2;--row:10"><span class="message"><span class="step-number" aria-hidden="true">9</span>HTTPSでアサーションを送る</span></div>
-              <div class="event is-verify" style="--start:1;--span:1;--row:11"><span class="step-number" aria-hidden="true">10</span>公開鍵で署名を検証する</div>
+              <div class="signal back" style="--start:2;--span:2;--row:8"><span class="message"><span class="step-number" aria-hidden="true">7</span>トンネル経由で署名を依頼する（CTAP2）</span></div>
+              <div class="signal" style="--start:2;--span:2;--row:9"><span class="message"><span class="step-number" aria-hidden="true">8</span>スマホで承認し、トンネル経由で署名付きデータを返す（CTAP2）</span></div>
+              <div class="signal" style="--start:3;--span:2;--row:10"><span class="message"><span class="step-number" aria-hidden="true">9</span>HTTPSでアサーションを送る</span></div>
+              <div class="event is-verify" style="--start:4;--span:1;--row:11"><span class="step-number" aria-hidden="true">10</span>公開鍵で署名を検証する</div>
             </div>
           </div>
           <figcaption>手順6〜8の相手はPCとスマホであり、両端末のメッセージは手順3・5でつないだトンネルサービスが中継する。</figcaption>
