@@ -558,6 +558,24 @@ details p { margin-top: .32rem; }
   .key-sync-svg { min-width: 0; }
   .key-sync-scroll, .recovery-flow li { break-inside: avoid; }
 }
+.fido-stack { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .72fr) minmax(0, 1.45fr) minmax(0, .72fr) minmax(0, 1fr); align-items: center; gap: .45rem; }
+.fido-stack-node, .fido-stack-pc { min-width: 0; border: 1px solid #ded8e4; border-radius: .55rem; padding: .75rem .55rem; text-align: center; }
+.fido-stack-node { background: var(--paper); }
+.fido-stack-node .actor-icon { margin: 0 auto .5rem; }
+.fido-stack-node p, .fido-stack-edge, .fido-stack-api, .fido-stack-family { font-size: .84rem; line-height: 1.55; }
+.fido-stack-pc { background: #f8f4fb; }
+.fido-stack-pc > h4 { margin-bottom: .45rem; }
+.fido-stack-edge { text-align: center; }
+.fido-stack-edge > * { display: block; }
+.fido-stack-arrow { line-height: 1; margin-bottom: .28rem; color: var(--deep-purple); font-size: 1.3rem; }
+.fido-stack-arrow::before { content: "↔"; }
+.fido-stack-api { padding-block: .45rem; color: var(--deep-purple); overflow-wrap: anywhere; }
+.fido-stack-family { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .4rem 1.15rem; margin-top: .75rem; padding: .5rem; border-top: 1px solid #ded8e4; text-align: center; }
+.fido-stack-family > strong { color: var(--deep-purple); }
+@media (max-width: 680px) {
+  .fido-stack { grid-template-columns: minmax(0, 1fr); }
+  .fido-stack-arrow::before { content: "↕"; }
+}
 </style>
 </head>
 <body>
@@ -924,6 +942,34 @@ details p { margin-top: .32rem; }
         <p class="source">出典　<a href="https://fidoalliance.org/specs/fido-v2.2-ps-20250714/fido-client-to-authenticator-protocol-v2.2-ps-20250714.html#hybrid">FIDO CTAP 2.2 §11.5 Hybrid transports</a>、<a href="https://fidoalliance.org/specs/fido-v2.3-ps-20260226/fido-client-to-authenticator-protocol-v2.3-ps-20260226.html#hybrid">FIDO CTAP 2.3 §11.5 Hybrid transports</a>、<a href="https://fidoalliance.org/specifications/download/">FIDO Allianceの仕様一覧と公開ステータス</a>、<a href="https://www.rfc-editor.org/rfc/rfc6455#section-11.3.4">RFC 6455 §11.3.4 WebSocketサブプロトコル</a>、<a href="https://developer.apple.com/videos/play/wwdc2022/10092/">Apple WWDC22「Meet passkeys」</a></p>
       </section>
 
+      <section id="fido2-specifications" aria-labelledby="fido2-specifications-title">
+        <h3 id="fido2-specifications-title">WebAuthnはWebサイトからの利用を、CTAPは外部認証器との通信を規定する</h3>
+        <p>ログイン先のサービスを、認証結果を信頼して利用者をログインさせる側という意味で <dfn>Relying Party</dfn>（RP）と呼ぶ。RPには、ブラウザで動くWebページと、チャレンジを発行し署名を検証するサーバーがある。Webページからの要求を受け付け、認証器の利用を仲介するのが <dfn>WebAuthnクライアント</dfn> である。Webではブラウザがこの役割を担い、認証器との通信や利用者への確認をOSに委ねる場合がある。</p>
+        <p class="lead">図は、PCでWebサイトを開き、スマホやセキュリティキーなどの外部認証器で署名する構成である。各境界で何をやり取りするかを示す。</p>
+        <figure class="diagram" aria-labelledby="fido2-stack-caption">
+          <div class="fido-stack">
+            <div class="fido-stack-node"><span class="actor-icon icon-device" aria-hidden="true"></span><h4>外部認証器</h4><p>スマホ・セキュリティキー</p><p>秘密鍵を保持して署名する</p></div>
+            <div class="fido-stack-edge"><span class="fido-stack-arrow" aria-hidden="true"></span><strong>CTAP2</strong><span>登録・署名の要求と結果</span></div>
+            <div class="fido-stack-pc"><h4>PC</h4>
+              <div class="fido-stack-node"><h4>WebAuthnクライアント</h4><p>ブラウザとOSが認証器の利用を仲介する</p></div>
+              <div class="fido-stack-api"><strong>WebAuthn API</strong><br><span>↕ <code>navigator.credentials.create()</code> / <code>get()</code></span></div>
+              <div class="fido-stack-node"><h4>RPのWebページ</h4><p>APIを呼び出し、結果をRPサーバーに送る</p></div>
+            </div>
+            <div class="fido-stack-edge"><span class="fido-stack-arrow" aria-hidden="true"></span><strong>HTTPS</strong><span>チャレンジ・アサーションなど</span></div>
+            <div class="fido-stack-node"><span class="actor-icon icon-server" aria-hidden="true"></span><h4>RPサーバー</h4><p>チャレンジを発行し、登録済みの公開鍵で署名を検証する</p></div>
+          </div>
+          <div class="fido-stack-family" aria-label="FIDO2を構成する仕様と策定団体">
+            <strong>FIDO2</strong>
+            <span><b>WebAuthn</b> ／ W3Cが策定</span>
+            <span><b>CTAP2</b> ／ FIDO Allianceが策定</span>
+          </div>
+          <figcaption id="fido2-stack-caption">外部認証器を使うときの構成。PC内ではRPのWebページとブラウザの間にAPIの境界がある。</figcaption>
+        </figure>
+        <p>WebAuthnは、Webページが呼び出すAPIに加え、クライアントが返すデータ形式や、RPサーバーが行う検証も規定する。WebページとRPサーバーの間では、各サービスが用意したHTTPSのエンドポイントを使う。</p>
+        <p>CTAP2は、外部認証器への要求と結果の形式、およびそれを運ぶ仕組みを規定する。セキュリティキーではUSBやNFC、前節のスマホではハイブリッドトランスポートを使える。同じ端末の内蔵認証器を使う場合もWebページからは同じWebAuthn APIを呼び出し、クライアントと内蔵認証器の接続方法はプラットフォームの実装による。</p>
+        <p>W3CとFIDO Allianceは仕様を策定する団体である。図の認証処理はRP・クライアント・認証器が実行する。前節のトンネルサービスは、ハイブリッドトランスポートで端末間の通信を中継するサービスである。</p>
+        <p class="source">出典　<a href="https://www.w3.org/TR/webauthn-3/#sctn-api">W3C WebAuthn Level 3 §5 API</a>、<a href="https://www.w3.org/TR/webauthn-3/#sctn-rp-operations">§7 RPの処理</a>、<a href="https://fidoalliance.org/specifications/download/">FIDO Alliance「FIDO Authentication Specifications」</a>、<a href="https://fidoalliance.org/specs/fido-v2.3-ps-20260226/fido-client-to-authenticator-protocol-v2.3-ps-20260226.html">FIDO CTAP 2.3</a></p>
+      </section>
     </section>
 
     <section class="chapter" id="key-management" aria-labelledby="key-management-title">
